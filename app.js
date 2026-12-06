@@ -329,7 +329,7 @@ function focusShop(id) {
 /* 設定 */
 function renderSettings() {
   setTop({ title: "設定" });
-  view.innerHTML = themeCard() + `<div class="panel"><h3>バックアップ</h3><p class="hint">データはこの端末のブラウザ内だけに保存されます。機種変更などの前に書き出しておくと安心です。</p>
+  view.innerHTML = themeCard() + `<div class="panel"><h3>バックアップ</h3><p class="hint">データはこの端末のブラウザ内だけに保存されます。<b>別のブラウザ（例: SafariとChrome）や別の端末で開くと、データは引き継がれず最初からになります。</b>機種変更などの前に書き出しておくと安心です。</p>
       <div class="row"><button class="btn" id="exp" type="button">書き出し</button><button class="btn" id="imp" type="button">読み込み</button></div></div>`;
 }
 /* ---------- シート(ダイアログ) ---------- */
