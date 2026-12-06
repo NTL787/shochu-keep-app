@@ -1,26 +1,32 @@
 :root{
   --ink:#111827; --sub:#374151; --bg:#f4f1ea; --card:#fff; --line:#9ca3af;
-  --navy:#1f3a5f; --ok:#166534; --okbg:#dcfce7; --warn:#92400e; --warnbg:#fef3c7;
+  --navy:#1f3a5f; --gold:#b8791a; --ok:#166534; --okbg:#dcfce7; --warn:#92400e; --warnbg:#fef3c7;
   --soon:#9a3412; --soonbg:#ffedd5; --bad:#991b1b; --badbg:#fee2e2;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{font-size:17px}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.45;
+body{margin:0;background:var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Cpath d='M0 24a24 24 0 0 1 48 0M-24 48a24 24 0 0 1 48 0M24 48a24 24 0 0 1 48 0' fill='none' stroke='%23e6dfcf' stroke-width='1.5'/%3E%3C/svg%3E");color:var(--ink);font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.45;
   padding-bottom:calc(150px + env(safe-area-inset-bottom))}
-.top{background:var(--navy);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;position:sticky;top:0;z-index:5}
-.top h1{margin:0;font-size:1.15rem}
-.sub{margin:2px 0 0;font-size:.9rem;color:#e5e7eb}
+.top{background:#14263f;color:#fff;position:sticky;top:0;z-index:5;height:calc(92px + env(safe-area-inset-top));overflow:hidden;border-bottom:3px solid var(--gold)}
+.hero{position:absolute;inset:0;width:100%;height:100%}
+.toptxt{position:absolute;left:0;right:0;top:calc(8px + env(safe-area-inset-top));padding:0 16px;max-width:640px;margin:0 auto}
+.top h1{margin:0;font-size:1.25rem;letter-spacing:.06em;text-shadow:0 1px 4px #000c,0 0 12px #000a;font-family:"Hiragino Mincho ProN","Noto Serif JP",serif}
+.sub{display:inline-block;margin:4px 0 0;font-size:.9rem;font-weight:600;background:#0b1626d9;border-radius:8px;padding:1px 8px;color:#fff}
+.sub:empty{display:none}
 main{padding:12px;max-width:640px;margin:0 auto}
 button{font:inherit;color:inherit}
 .fab{position:fixed;right:12px;left:12px;max-width:616px;margin:0 auto;bottom:calc(72px + env(safe-area-inset-bottom));
-  background:#b45309;color:#fff;border:0;border-radius:14px;font-size:1.15rem;font-weight:700;padding:15px;box-shadow:0 3px 10px #0004;z-index:6}
+  background:linear-gradient(#c9831f,#a4610f);color:#fff;border:2px solid #f2c677;border-radius:14px;font-size:1.15rem;font-weight:700;padding:15px;box-shadow:0 3px 10px #0004;z-index:6}
 .fab.hide{display:none}
 .tabs{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:2px solid var(--line);
   padding-bottom:env(safe-area-inset-bottom);z-index:7}
 .tabs button{flex:1;border:0;background:none;padding:8px 0 9px;font-size:.95rem;font-weight:600;color:var(--sub)}
-.tabs button span{display:block;font-size:1.35rem}
+.tabs button .ti{display:block;height:26px}
+.tabs button .ti svg{width:26px;height:26px}
 .tabs button.on{color:var(--navy);background:#e8eef7;box-shadow:inset 0 3px 0 var(--navy)}
-.empty{text-align:center;padding:40px 16px;color:var(--sub);font-size:1.05rem}
+.empty{text-align:center;padding:24px 16px;color:var(--sub);font-size:1.05rem}
+.empty svg{width:150px;height:auto;display:block;margin:0 auto 8px}
+.empty b{color:var(--ink)}
 
 /* keep card */
 .card{display:flex;align-items:stretch;background:var(--card);border:2px solid var(--line);border-radius:14px;margin-bottom:10px;overflow:hidden;width:100%;text-align:left;padding:0;cursor:pointer}
@@ -37,11 +43,12 @@ button{font:inherit;color:inherit}
 .info .shop{font-size:1rem;font-weight:600}
 .info .dates{margin-top:4px;font-size:1rem;color:var(--ink)}
 .info .dates div{white-space:normal}
+.bico{width:34px;height:52px;vertical-align:middle;margin-right:8px;flex:none}
 .thumb{width:44px;height:44px;border-radius:8px;object-fit:cover;vertical-align:middle;margin-right:8px;border:1px solid var(--line)}
 .chev{align-self:center;padding-right:10px;font-size:1.6rem;color:var(--sub)}
 
 /* shop card */
-.shopcard{background:#fff;border:2px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.shopcard{position:relative;overflow:hidden;background:#fff;border:2px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
 .shopcard h3{margin:0 0 4px;font-size:1.15rem}
 .shopcard p{margin:2px 0;font-size:1rem}
 
@@ -75,3 +82,29 @@ textarea{min-height:64px}
 .detail dt{font-size:.9rem;color:var(--sub);margin-top:10px}
 .detail dd{margin:0;font-size:1.1rem;font-weight:600}
 .big{font-size:1.6rem;font-weight:800}
+
+/* shop card noren */
+.noren{display:flex;margin:-12px -12px 8px;height:22px}
+.noren i{flex:1;background:var(--navy);border-right:2px solid #fff;border-radius:0 0 8px 8px;position:relative}
+.noren i:nth-child(even){background:#2d507f}
+.noren i:last-child{border-right:0}
+
+/* 店登録の流れ */
+.steps{list-style:none;margin:6px 0 0;padding:0}
+.steps li{display:flex;gap:10px;align-items:flex-start;background:#fff;border:2px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}
+.steps li.now{border-color:var(--gold);background:#fff8e8;box-shadow:0 0 0 3px #f2c67766}
+.steps li.done{border-color:var(--ok);background:#f0fdf4}
+.steps .n{flex:0 0 32px;height:32px;border-radius:50%;background:var(--navy);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center}
+.steps li.done .n{background:var(--ok)}
+.steps li.now .n{background:var(--gold)}
+.steps h4{margin:0 0 2px;font-size:1.05rem}
+.steps p{margin:2px 0;font-size:.95rem;color:var(--sub)}
+.steps .body{flex:1;min-width:0}
+.steps ul{margin:4px 0 0;padding-left:1.2em;font-size:.95rem}
+.steps ul li{display:list-item;border:0;background:none;padding:0;margin:2px 0;box-shadow:none}
+.back{margin-top:10px;padding:10px 12px;border-radius:12px;background:#fff8e8;border:2px solid var(--gold);font-weight:700}
+.back p{margin:2px 0;font-weight:600;font-size:.95rem}
+.pastebtn{flex:0 0 auto;border:2px solid var(--navy);background:#fff;border-radius:10px;font-weight:700;padding:0 10px;font-size:.9rem}
+.opt{font-weight:600;font-size:.85rem;color:var(--sub)}
+.fin{margin-top:12px;font-size:.95rem;font-weight:700;color:var(--ok)}
+label.f:empty{display:none}
