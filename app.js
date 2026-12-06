@@ -302,6 +302,64 @@ function parseGoogleMapsUrl(text) {
   }
   return { ok: true, name, lat, lng };
 }
+/* ---------- プラスコード(Open Location Code)の復号。公開仕様どおり・通信なし・APIキー不要 ---------- */
+const OLC_ALPHA = "23456789CFGHJMPQRVWX";
+/* 完全なコード(+の前が8文字)を中心座標に復号。不正なら null */
+function olcDecodeFull(code) {
+  const m = String(code).toUpperCase().match(/^([0-9A-Z]{8})\+([0-9A-Z]*)$/);
+  if (!m) return null;
+  const d = [...m[1] + m[2]].slice(0, 15).map(c => OLC_ALPHA.indexOf(c));   /* 0埋め(精度を落とした形)は対象外 */
+  if (d.some(i => i < 0) || d[0] > 8 || d[1] > 17) return null;
+  const pairLen = Math.min(d.length, 10);
+  if (pairLen % 2) return null;
+  let lat = -90, lng = -180, size = 20;
+  for (let i = 0; i < pairLen; i += 2) { lat += d[i] * size; lng += d[i + 1] * size; if (i + 2 < pairLen) size /= 20; }
+  let latSize = size, lngSize = size;
+  for (let i = 10; i < d.length; i++) { latSize /= 5; lngSize /= 4; lat += Math.floor(d[i] / 4) * latSize; lng += (d[i] % 4) * lngSize; }
+  return { lat: lat + latSize / 2, lng: lng + lngSize / 2 };
+}
+/* 短縮コード(+の前が2/4/6文字)を、参照地点に最も近い完全コードの座標へ復号。不正なら null */
+function olcDecodeShort(code, ref) {
+  const m = String(code).toUpperCase().match(/^([0-9A-Z]{0,8})\+([0-9A-Z]*)$/);
+  if (!m || m[1].length % 2 || /0/.test(m[1] + m[2])) return null;
+  if (m[1].length === 8) return olcDecodeFull(code);   /* 完全コードはそのまま */
+  const pad = 8 - m[1].length, res = Math.pow(20, 2 - pad / 2), edge = res / 2;
+  /* 参照地点の先頭の桁を使う(格子は緯度-90・経度-180が起点なので、先に切り捨てず桁だけ取り出す) */
+  const la = Math.min(Math.floor((Math.min(Math.max(ref.lat, -90), 90) + 90) * 400 + 1e-6), 180 * 400 - 1), ln = Math.floor((((ref.lng + 180) % 360) + 360) % 360 * 400 + 1e-6);
+  let p = "";
+  for (let i = 3; i >= 0; i--) p += OLC_ALPHA[Math.floor(la / Math.pow(20, i)) % 20] + OLC_ALPHA[Math.floor(ln / Math.pow(20, i)) % 20];
+  const a = olcDecodeFull(p.slice(0, pad) + m[1] + "+" + m[2]);
+  if (!a) return null;
+  let { lat, lng } = a;
+  if (lat - ref.lat > edge && lat - res >= -90) lat -= res; else if (lat - ref.lat < -edge && lat + res <= 90) lat += res;
+  if (lng - ref.lng > edge) lng -= res; else if (lng - ref.lng < -edge) lng += res;
+  return { lat, lng: ((lng + 540) % 360) - 180 };
+}
+/* 貼り付けテキストの自動判別。
+   { ok:true, type:"url", name, lat, lng } / { ok:true, type:"latlng", lat, lng }
+   / { ok:true, type:"plus", full:boolean, code, place, lat?, lng? } (短縮は place か参照地点が要る)
+   / { ok:false, reason } */
+function parseMapInput(text) {
+  const t = String(text || "").normalize("NFKC").trim();
+  if (!t) return { ok: false, reason: "empty" };
+  if (/https?:\/\/|^(www\.|maps\.)?(google\.[a-z.]+|goo\.gl|maps\.app\.goo\.gl)\//i.test(t)) {
+    const r = parseGoogleMapsUrl(t);
+    return r.ok ? { ...r, type: "url" } : r;
+  }
+  const ll = t.match(/^\(?\s*(-?\d{1,3}(?:\.\d+)?)\s*(?:,|\s)\s*(-?\d{1,3}(?:\.\d+)?)\s*\)?$/);
+  if (ll) {
+    const lat = parseFloat(ll[1]), lng = parseFloat(ll[2]);
+    return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { ok: true, type: "latlng", lat, lng } : { ok: false, reason: "invalid" };
+  }
+  const pm = t.toUpperCase().match(/(?:^|[\s　])([23456789CFGHJMPQRVWX0]{0,8}\+[23456789CFGHJMPQRVWX]{0,13})(?=$|[\s　,、])/);
+  if (pm) {
+    const code = pm[1], idx = code.indexOf("+"), place = t.slice(t.toUpperCase().indexOf(code) + code.length).replace(/^[\s　,、]+|[\s　,、]+$/g, "");
+    if (idx === 8) { const a = olcDecodeFull(code); return a ? { ok: true, type: "plus", full: true, code, place, ...a } : { ok: false, reason: "plus" }; }
+    if (idx <= 6 && idx % 2 === 0 && code.length - idx - 1 >= 2 && !/0/.test(code)) return { ok: true, type: "plus", full: false, code, place };
+    return { ok: false, reason: "plus" };
+  }
+  return { ok: false, reason: "invalid" };
+}
 function shopForm(shop, onSaved) {
   const s = shop ? { ...shop, rule: { ...shop.rule } } : { id: uid(), name: "", addr: "", tel: "", placeId: "", rule: { unit: "month", n: 3 } };
   if (typeof s.placeId !== "string") s.placeId = "";
@@ -310,15 +368,23 @@ function shopForm(shop, onSaved) {
   let addrAuto = !s.addr;   /* 住所欄が自動入力のままなら、ピン移動で更新してよい */
   const ov = sheet(`<h2>${shop ? "お店を編集" : "お店を登録"}<button class="x" data-close type="button" aria-label="閉じる">✕</button></h2>
     <p class="hint">${shop ? "内容を直して「保存する」を押してください。" : "登録は4ステップ。<b>店名で探して、候補を選ぶだけ</b>です。"}</p>
-    <div class="seg" role="tablist" aria-label="お店の探し方"><button type="button" class="on" role="tab" aria-selected="true" data-mode="search">お店を検索</button><button type="button" role="tab" aria-selected="false" data-mode="url">URLで追加</button></div>
+    <div class="seg" role="tablist" aria-label="お店の探し方"><button type="button" class="on" role="tab" aria-selected="true" data-mode="search">お店を検索</button><button type="button" role="tab" aria-selected="false" data-mode="gmap">Googleマップから追加</button></div>
     <ol class="steps">
       <li id="s1"><span class="n">1</span><div class="body"><h4 id="s1h">店名を入れて探す</h4>
         <div id="paneUrl" hidden>
-          <p class="hint">Googleマップでお店を開き、<b>上のアドレス欄のURL</b>をコピーして貼り付けます。(スマホの「共有」で出る短いリンクは使えません)</p>
-          <div class="inp"><input id="gu" type="text" placeholder="https://www.google.com/maps/place/…" autocomplete="off" aria-label="GoogleマップのURL" enterkeyhint="go"><button class="pastebtn" id="gpaste" type="button" hidden>${ic("paste", "ic sm")}貼り付け</button></div>
-          <div class="row" style="margin-top:6px"><button class="btn main block" id="gimport" type="button">${ic("pin")}URLから取り込む</button></div>
+          <ol class="gsteps">
+            <li><span class="gn">1</span><span>Googleマップアプリで<b>店を開く</b></span></li>
+            <li><span class="gn">2</span><span>店情報の<b>プラスコードをタップしてコピー</b><small>(例: MP43+V5 渋谷区、東京都)</small></span></li>
+            <li><span class="gn">3</span><span>下の欄に<b>貼り付け</b></span></li>
+          </ol>
+          <button class="btn main block gpaste" id="gpaste" type="button">${ic("paste")}コピーしたものを貼り付け</button>
+          <textarea id="gu" class="gbox" rows="2" placeholder="ここに貼り付け(プラスコード / GoogleマップのURL / 緯度, 経度)" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="プラスコード、GoogleマップのURL、または緯度経度"></textarea>
           <div id="urlmsg" class="back urlmsg" role="status"></div>
-          <p class="hint"><a href="https://www.google.com/maps" target="_blank" rel="noopener">Googleマップを開く</a> ／ URLはこの端末内で読み取るだけで、送信されません。取り込んだあと、内容を確認して保存してください。</p></div>
+          <div id="gres" class="gres" hidden><div id="gmini" class="map mini"></div><div id="gaddr" class="gaddr"></div></div>
+          <p class="hint">貼り付けると自動で読み取ります。読み取りはこの端末内で行います(地名付きの短縮コードは、地名の文字だけを地図の検索サービスに送ります)。取り込んだあと、店名を入れて内容を確認し、保存してください。</p>
+          <details class="gother"><summary>うまくいかないとき(短縮リンクなど)</summary>
+            <p class="hint">共有で出る短いリンク(maps.app.goo.gl)には座標が入っていません。Safariのアドレス欄に貼って開き、展開されたURLをコピーし直して、上の欄に貼ってください。</p>
+            <p class="hint"><a href="https://www.google.com/maps" target="_blank" rel="noopener">Googleマップを開く</a></p></details></div>
         <label class="f" id="snlabel" for="sn" hidden>店名(取り込み後も直せます)</label>
         <div class="inp"><input id="sn" type="text" placeholder="例: 居酒屋 まるきん 渋谷" autocomplete="off" aria-label="店名" enterkeyhint="search"><button class="mic" id="mic-sn" data-mic="sn" type="button" aria-label="音声入力" ${SR ? "" : "hidden"}>${ic("mic")}</button></div>
         <div id="paneSearch">
@@ -369,14 +435,15 @@ function shopForm(shop, onSaved) {
     stepRefresh();
   };
   /* 地図を押した場所の住所を調べて、空欄なら入れる(座標だけが送られる) */
-  const lookup = async (lat, lng) => {
+  const lookup = async (lat, lng, keepName) => {
     try {
       const r = await reversePlace(lat, lng);
-      if (!r || !ov.isConnected) return;
+      if (!r || !ov.isConnected) return null;
       if (addrAuto || !$("#sa", ov).value.trim()) { $("#sa", ov).value = r.addr; addrAuto = true; }
-      if (!$("#sn", ov).value.trim() && r.name) $("#sn", ov).value = r.name;
+      if (!keepName && !$("#sn", ov).value.trim() && r.name) $("#sn", ov).value = r.name;
       stepRefresh();
-    } catch (_) { /* 住所が取れなくても登録は続けられる */ }
+      return r;
+    } catch (_) { return null; /* 住所が取れなくても登録は続けられる */ }
   };
   if (pos) setPin(pos.lat, pos.lng);
   map.on("click", e => { setPin(e.latlng.lat, e.latlng.lng); candLayer.clearLayers(); addrAuto = true; $("#sa", ov).value = ""; lookup(e.latlng.lat, e.latlng.lng); });
@@ -408,36 +475,87 @@ function shopForm(shop, onSaved) {
   };
   $("#find", ov).onclick = find;
 
-  /* 「お店を検索 / URLで追加」の切替 */
+  /* 「お店を検索 / Googleマップから追加」の切替 */
   const setMode = mode => {
-    const url = mode === "url";
+    const g = mode === "gmap";
     ov.querySelectorAll(".seg [data-mode]").forEach(b => { const on = b.dataset.mode === mode; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
-    $("#paneUrl", ov).hidden = !url; $("#paneSearch", ov).hidden = url; $("#snlabel", ov).hidden = !url;
-    $("#s1h", ov).textContent = url ? "GoogleマップのURLを貼り付け" : "店名を入れて探す";
+    $("#paneUrl", ov).hidden = !g; $("#paneSearch", ov).hidden = g; $("#snlabel", ov).hidden = !g;
+    $("#s1h", ov).textContent = g ? "Googleマップから位置を取り込む" : "店名を入れて探す";
+    if (g && mini) mini.invalidateSize();
   };
   ov.querySelectorAll(".seg [data-mode]").forEach(b => b.onclick = () => setMode(b.dataset.mode));
-  /* URL取り込み: 店名・座標を入力欄とピンに反映するだけ。保存は「この内容で保存する」を押したときだけ */
-  const URL_ERR = {
-    empty: "GoogleマップのURLを貼り付けてください。",
-    short: "短縮URL(maps.app.goo.gl など)には場所の座標が含まれないため、取り込めません。リンクを一度開いて、開いたページのURLをコピーし直してください。",
-    invalid: "GoogleマップのURLとして読み取れませんでした。google.com/maps で始まるURLを貼り付けてください。",
-    nocoord: "このURLには場所の座標が見つかりませんでした。Googleマップで店のピンを選んでから、開いたページのURLをコピーし直してください。"
+  /* 取り込み: プラスコード / GoogleマップURL / 「緯度, 経度」を自動判別し、店名欄・ピン・住所に反映するだけ。
+     保存は「この内容で保存する」を押したときだけ */
+  const GM_ERR = {
+    empty: "",
+    short: "短縮リンク(maps.app.goo.gl など)には座標が入っていないため、そのままでは取り込めません。Safariのアドレス欄に貼って開き、展開されたURLをコピーし直してください。できればプラスコードのコピーが簡単です。",
+    plus: "プラスコードとして読み取れませんでした。店情報のプラスコードをタップしてコピーし直してください。",
+    nocoord: "このURLには場所の座標が見つかりませんでした。プラスコードをコピーするか、店のピンを選んでからURLをコピーし直してください。",
+    invalid: "読み取れませんでした。店情報のプラスコード(例: MP43+V5 渋谷区、東京都)を貼り付けてください。",
+    geocode: "コードに付いた地名から場所を特定できませんでした。地図を店の近くまで動かしてから、もう一度貼り付けてください。",
+    net: "地名の検索ができませんでした(通信を確認してください)。地図を店の近くまで動かしてから貼り付けると読み取れます。"
   };
-  const importUrl = () => {
-    const msg = $("#urlmsg", ov), r = parseGoogleMapsUrl($("#gu", ov).value);
-    msg.classList.toggle("err", !r.ok);
-    if (!r.ok) { msg.textContent = URL_ERR[r.reason] || URL_ERR.invalid; return; }
+  let mini = null, miniPin = null, gSeq = 0, gLast = "";
+  const showMini = (lat, lng) => {
+    $("#gres", ov).hidden = false;
+    if (!mini) { mini = makeMap($("#gmini", ov), [lat, lng], 17); miniPin = L.marker([lat, lng], { icon: pinIcon("soon") }).addTo(mini); }
+    else miniPin.setLatLng([lat, lng]);
+    mini.setView([lat, lng], 17); mini.invalidateSize();
+  };
+  const importMap = async (force) => {
+    const raw = $("#gu", ov).value, msg = $("#urlmsg", ov);
+    const key = raw.trim();
+    if (!force && key === gLast) return;
+    gLast = key;
+    const seq = ++gSeq;
+    const fail = reason => { gLast = ""; msg.classList.add("err"); msg.textContent = GM_ERR[reason] || GM_ERR.invalid; $("#gres", ov).hidden = true; };
+    if (!key) { msg.textContent = ""; msg.classList.remove("err"); $("#gres", ov).hidden = true; return; }
+    const r = parseMapInput(raw);
+    if (!r.ok) return fail(r.reason);
+    let lat = r.lat, lng = r.lng, note = "";
+    if (r.type === "plus" && !r.full) {
+      let ref = null;
+      if (r.place) {
+        msg.classList.remove("err"); msg.textContent = `「${r.place}」の場所を調べています…`;
+        const q = r.place.replace(/[、,]/g, " ").replace(/\s+/g, " ").trim();
+        try { const list = await searchPlaces(q) || []; const f = list[0] || (q.includes(" ") ? (await searchPlaces(q.split(" ")[0]))[0] : null); if (f) ref = { lat: f.lat, lng: f.lng }; }
+        catch (_) { if (seq === gSeq && ov.isConnected) fail("net"); return; }
+        if (seq !== gSeq || !ov.isConnected) return;
+        if (!ref) return fail("geocode");
+      } else {
+        const c = map.getCenter(); ref = { lat: c.lat, lng: c.lng };
+        note = "地名がないため、下の地図の中心付近で読み取りました。ずれていたら、地図を店の近くへ動かしてから貼り直してください。";
+      }
+      const a = olcDecodeShort(r.code, ref);
+      if (!a) return fail("plus");
+      lat = a.lat; lng = a.lng;
+    }
+    msg.classList.remove("err");
     if (r.name) $("#sn", ov).value = r.name;
-    candLayer.clearLayers(); s.placeId = ""; setPin(r.lat, r.lng, true); lookup(r.lat, r.lng);
-    msg.textContent = (r.name ? `「${r.name}」の` : "") + "位置を取り込みました。" + (r.name ? "" : "URLに店名がなかったため、店名を入力してください。") + "内容を確認して、下の「保存する」を押してください。";
+    candLayer.clearLayers(); s.placeId = ""; setPin(lat, lng, true); showMini(lat, lng);
+    const kind = r.type === "plus" ? "プラスコード" : r.type === "url" ? "URL" : "緯度経度";
+    msg.textContent = `${kind}から位置を取り込みました。` + (r.name ? "" : "店名はコードに含まれないため、店名を入力してください。") + note + "内容を確認して、下の「保存する」を押してください。";
+    $("#gaddr", ov).textContent = "住所を調べています…";
+    const a2 = await lookup(lat, lng, true);
+    if (seq !== gSeq || !ov.isConnected) return;
+    $("#gaddr", ov).textContent = a2 && a2.addr ? a2.addr : "住所は自動では取れませんでした(位置は取り込み済みです。必要なら下の住所欄に入力してください)。";
     stepRefresh();
   };
-  $("#gimport", ov).onclick = importUrl;
-  $("#gu", ov).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); importUrl(); } });
-  if (navigator.clipboard && navigator.clipboard.readText) {
-    $("#gpaste", ov).hidden = false;
-    $("#gpaste", ov).onclick = async () => { try { $("#gu", ov).value = await navigator.clipboard.readText(); importUrl(); } catch (_) { $("#gu", ov).focus(); } };
-  }
+  /* 貼り付け・入力の確定で自動解析(入力中は少し待つ) */
+  let gTimer = 0;
+  const gu = $("#gu", ov);
+  gu.addEventListener("paste", () => { clearTimeout(gTimer); gTimer = setTimeout(() => importMap(), 60); });
+  gu.addEventListener("input", () => { clearTimeout(gTimer); gTimer = setTimeout(() => importMap(), 700); });
+  gu.addEventListener("change", () => importMap());
+  gu.addEventListener("blur", () => importMap());
+  gu.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); importMap(true); } });
+  $("#gpaste", ov).onclick = async () => {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      try { gu.value = await navigator.clipboard.readText(); importMap(true); return; } catch (_) { /* 許可されなかった場合は手動貼り付けへ */ }
+    }
+    gu.focus();
+    const msg = $("#urlmsg", ov); msg.classList.remove("err"); msg.textContent = "下の欄を長押しして「ペースト」を選んでください。";
+  };
   $("#sn", ov).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); find(); } });
 
   const draw = () => {
@@ -452,7 +570,7 @@ function shopForm(shop, onSaved) {
     draw();
   };
   draw(); wireMic(ov); stepRefresh();
-  const close = ov.remove.bind(ov); ov.remove = () => { map.remove(); close(); };
+  const close = ov.remove.bind(ov); ov.remove = () => { map.remove(); if (mini) mini.remove(); close(); };
   $("#ok", ov).onclick = () => {
     const name = $("#sn", ov).value.trim();
     if (!name) { alert("店名を入れてください"); $("#sn", ov).focus(); return; }

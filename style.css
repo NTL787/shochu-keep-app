@@ -160,6 +160,20 @@ label.f:empty{display:none}
 .urlmsg:empty{display:none}
 .urlmsg.err{border-color:var(--terra);color:var(--terra-d)}
 .hint a{color:var(--sage-d);font-weight:700}
+/* 「Googleマップから追加」: 大きな3ステップ案内・貼り付け欄・結果 */
+.steps .gsteps{list-style:none;margin:6px 0 10px;padding:0}
+.steps .gsteps li{display:flex;gap:12px;align-items:center;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 8px;box-shadow:none;font-size:1.05rem;line-height:1.45;color:var(--ink)}
+.steps .gsteps li b{color:var(--sage-d)}
+.steps .gsteps li small{display:block;font-size:.84rem;color:var(--sub);margin-top:2px}
+.gsteps .gn{flex:0 0 38px;height:38px;border-radius:50%;background:var(--sage-d);color:var(--on-main);font-family:var(--serif);font-weight:700;font-size:1.25rem;display:flex;align-items:center;justify-content:center}
+.btn.gpaste{min-height:56px;font-size:1.1rem;margin-bottom:8px;box-shadow:var(--shadow)}
+textarea.gbox{display:block;min-height:76px;resize:vertical;font-size:1.1rem;line-height:1.4;padding:14px;border:2px dashed var(--sage);background:var(--card);color:var(--ink)}
+textarea.gbox:focus{outline:3px solid var(--focus);border-style:solid}
+.gres{margin-top:10px;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:8px}
+.gres .map.mini{height:170px;margin-top:0;border-width:3px}
+.gaddr{margin-top:8px;font-weight:700;color:var(--ink);overflow-wrap:anywhere}
+.gother{margin-top:6px;font-size:.9rem;color:var(--sub)}
+.gother summary{cursor:pointer;font-weight:700;padding:6px 0}
 [hidden]{display:none!important}
 
 /* 外観設定 */
