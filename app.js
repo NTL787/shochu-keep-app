@@ -55,9 +55,23 @@ function render() {
   else renderShops();
 }
 
-const BCOL = { ok: "#2f6b4f", warn: "#c58a1b", soon: "#d9661e", bad: "#b3261e", gray: "#6b7280" };
-const bottleSvg = (col, cls = "bico") => `<svg class="${cls}" viewBox="0 0 34 52" aria-hidden="true"><rect x="12.5" y="1" width="9" height="4" rx="1.5" fill="#e9d9a6"/><rect x="13.5" y="5" width="7" height="14" fill="${col}"/><path d="M13.5 17C6 21 4 25 4 31v16a4 4 0 0 0 4 4h18a4 4 0 0 0 4-4V31c0-6-2-10-9.500-14z" fill="${col}"/><rect x="4" y="30" width="26" height="14" fill="#f6efdc"/><rect x="12" y="33" width="10" height="8" fill="${col}" opacity=".85"/><path d="M8 24v22" stroke="#fff" stroke-width="2" opacity=".3" stroke-linecap="round"/></svg>`;
+const ICON = {
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+  pin: '<path d="M12 21s-6.5-6-6.5-11a6.500 6.500 0 0 1 13 0c0 5-6.500 11-6.500 11z"/><circle cx="12" cy="10" r="2.300"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.500 6.500l4 4"/>',
+  search: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21"/>',
+  camera: '<path d="M4 8h3l1.500-2.500h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>',
+  check: '<path d="M4.500 12.500l5 5L19.500 7"/>',
+  undo: '<path d="M9 6L4 11l5 5"/><path d="M4.500 11H15a5 5 0 0 1 0 10h-3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  paste: '<rect x="6" y="5" width="12" height="16" rx="2"/><path d="M9 5V3.500h6V5M9 11h6M9 15h4"/>'
+};
+const ic = (n, c = "ic") => `<svg class="${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
+const BCOL = { ok: "#6f8f72", warn: "#6f8ea6", soon: "#c4673f", bad: "#9c3f22", gray: "#9a9183" };
+const bottleSvg = (col, cls = "bico") => `<svg class="${cls}" viewBox="0 0 34 52" fill="none" stroke="${col}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M13 2h8v6l.5 1.500C26 13 29 17 29 22v24a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V22c0-5 3-9 7.500-12.500L13 8z"/><rect x="9" y="27" width="16" height="14" rx="1.500" fill="${col}" fill-opacity=".12"/><path d="M12.500 32h9M12.500 36h6"/></svg>`;
 const emptyArt = () => `<img class="emptyimg" src="images/empty-glass-bottle-tag.jpg" alt="空のグラスと名札">`;
+const CATCH = `<div class="catch"><span>お気に入りの“ボトル”を、</span><span>うっかり期限切れにしない。</span></div>`;
 function bottleHtml(k, cls) {
   return k.kind === "photo" && k.photo
     ? `<img class="thumb" src="${k.photo}" alt="ボトルのラベル写真">${esc(k.name) || "(ラベル写真)"}`
@@ -75,7 +89,7 @@ function renderList() {
     view.innerHTML = `<div class="empty">${emptyArt()}<b>キープ中のボトルはありません。</b><br>${db.shops.length ? "下の「＋ キープを登録」から追加しましょう。" : "まずは「お店」タブでお店を登録してから、<br>「＋ キープを登録」でボトルを追加しましょう。"}</div>`;
     return;
   }
-  view.innerHTML = items.map(({ k, exp }) => {
+  view.innerHTML = CATCH + items.map(({ k, exp }) => {
     const d = daysLeft(exp);
     const cls = d < 0 ? "bad" : d <= 7 ? "soon" : d <= 30 ? "warn" : "ok";
     const big = d < 0 ? `<small>期限切れ</small><b>${-d}</b><small>日</small>` : d === 0 ? `<b>今日</b><small>まで</small>` : `<small>あと</small><b>${d}</b><small>日</small>`;
@@ -110,6 +124,15 @@ function makeMap(el, center, zoom) {
   return m;
 }
 const popupHtml = s => `<b>${esc(s.name)}</b>${s.addr ? `<br>${esc(s.addr)}` : ""}`;
+const PINCOL = { soon: "#c4673f", warn: "#6f8ea6", ok: "#6f8f72", none: "#a79d8c" };
+function pinTone(shopId) {
+  const ds = db.keeps.filter(k => !k.done && k.shopId === shopId).map(k => daysLeft(expiryOf(k)));
+  if (!ds.length) return "none";
+  const d = Math.min(...ds);
+  return d <= 7 ? "soon" : d <= 30 ? "warn" : "ok";
+}
+const pinIcon = tone => L.divIcon({ className: "bkpin", iconSize: [30, 40], iconAnchor: [15, 38], popupAnchor: [0, -34],
+  html: `<svg viewBox="0 0 30 40" width="30" height="40"><path d="M15 38C15 38 3 25 3 14.500a12 12 0 0 1 24 0C27 25 15 38 15 38z" fill="${PINCOL[tone]}" stroke="#fffaf0" stroke-width="2"/><circle cx="15" cy="14.500" r="4.500" fill="#fffaf0"/></svg>` });
 let shopsMap = null, shopMarkers = {};
 function drawShopsMap() {
   if (shopsMap) { shopsMap.remove(); shopsMap = null; }
@@ -117,7 +140,7 @@ function drawShopsMap() {
   const el = $("#shopsMap"); if (!el) return;
   const pinned = db.shops.filter(hasPos);
   shopsMap = makeMap(el, JP_CENTER, 5);
-  pinned.forEach(s => { shopMarkers[s.id] = L.marker([s.lat, s.lng], { title: s.name }).addTo(shopsMap).bindPopup(popupHtml(s)); });
+  pinned.forEach(s => { shopMarkers[s.id] = L.marker([s.lat, s.lng], { title: s.name, icon: pinIcon(pinTone(s.id)) }).addTo(shopsMap).bindPopup(popupHtml(s)); });
   if (pinned.length === 1) shopsMap.setView([pinned[0].lat, pinned[0].lng], 16);
   else if (pinned.length) shopsMap.fitBounds(L.latLngBounds(pinned.map(s => [s.lat, s.lng])), { padding: [30, 30], maxZoom: 16 });
 }
@@ -128,19 +151,20 @@ function focusShop(id) {
 }
 
 function shopLinks(s) {
-  return s.tel ? `<a class="btn" href="tel:${esc(s.tel.replace(/[^\d+]/g, ""))}">📞 電話する</a>` : "";
+  return s.tel ? `<a class="btn" href="tel:${esc(s.tel.replace(/[^\d+]/g, ""))}">${ic("phone")}電話する</a>` : "";
 }
 function renderShops() {
   $("#sub").textContent = "お店ごとのキープ期限を設定";
   const pinned = db.shops.filter(hasPos).length;
-  view.innerHTML = `<button class="btn main block" id="addShop" type="button">＋ お店を登録</button><div style="height:12px"></div>` +
+  view.innerHTML = `<button class="btn main block" id="addShop" type="button">${ic("plus")}お店を登録</button><div style="height:12px"></div>` +
     (db.shops.length ? `<div class="mapbox"><div id="shopsMap" class="map big" role="application" aria-label="登録したお店の地図"></div>
+      <div class="legend"><span><i style="background:#c4673f"></i>7日以内</span><span><i style="background:#6f8ea6"></i>8〜30日</span><span><i style="background:#6f8f72"></i>31日以上</span></div>
       <p class="hint">${pinned ? `ピンをタップすると店名が出ます(${pinned}店を表示中)。` : "位置を登録したお店が、ここにピンで表示されます。"}</p></div>` : "") +
-    (db.shops.length ? db.shops.map(s => `<div class="shopcard"><div class="noren"><i></i><i></i><i></i><i></i><i></i><i></i></div><h3>${esc(s.name)}</h3>
+    (db.shops.length ? db.shops.map(s => `<div class="shopcard"><h3>${esc(s.name)}</h3>
       <p><strong>キープ期限: ${ruleLabel(s.rule)}</strong></p>
-      ${s.addr ? `<p>📍 ${esc(s.addr)}</p>` : ""}${s.tel ? `<p>☎ ${esc(s.tel)}</p>` : ""}
-      <div class="row">${hasPos(s) ? `<button class="btn" data-focus-shop="${s.id}" type="button">📍 地図で見る</button>` : `<button class="btn" data-edit-shop="${s.id}" type="button">📍 位置を登録</button>`}${shopLinks(s)}${hasPos(s) ? `<button class="btn" data-edit-shop="${s.id}" type="button">✏️ 編集</button>` : ""}</div></div>`).join("")
-      : `<div class="empty">${emptyArt()}<b>お店が未登録です。</b><br>上の「＋ お店を登録」から、よく行くお店を追加しましょう。</div>`) +
+      ${s.addr ? `<p>${ic("pin","ic sm")}${esc(s.addr)}</p>` : ""}${s.tel ? `<p>${ic("phone","ic sm")}${esc(s.tel)}</p>` : ""}
+      <div class="row">${hasPos(s) ? `<button class="btn" data-focus-shop="${s.id}" type="button">${ic("pin")}地図で見る</button>` : `<button class="btn" data-edit-shop="${s.id}" type="button">${ic("pin")}位置を登録</button>`}${shopLinks(s)}${hasPos(s) ? `<button class="btn" data-edit-shop="${s.id}" type="button">${ic("edit")}編集</button>` : ""}</div></div>`).join("")
+      : `<div class="empty">${emptyArt()}<b>お店が未登録です。</b><br>上の「${ic("plus")}お店を登録」から、よく行くお店を追加しましょう。</div>`) +
     `<div class="shopcard"><h3>バックアップ</h3><p class="hint">データはこの端末のブラウザ内だけに保存されます。機種変更などの前に書き出しておくと安心です。</p>
       <div class="row"><button class="btn" id="exp" type="button">書き出し</button><button class="btn" id="imp" type="button">読み込み</button></div></div>`;
   drawShopsMap();
@@ -159,7 +183,7 @@ function sheet(html) {
 
 /* 音声入力 */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const micBtn = id => SR ? `<button class="mic" type="button" data-mic="${id}" aria-label="音声入力">🎤</button>` : "";
+const micBtn = id => SR ? `<button class="mic" type="button" data-mic="${id}" aria-label="音声入力">${ic("mic")}</button>` : "";
 function wireMic(root) {
   root.querySelectorAll("[data-mic]").forEach(b => b.onclick = () => {
     const el = root.querySelector("#" + b.dataset.mic);
@@ -207,8 +231,8 @@ function shopForm(shop, onSaved) {
     <p class="hint">${shop ? "内容を直して「保存する」を押してください。" : "登録は4ステップ。<b>店名で探して、候補を選ぶだけ</b>です。"}</p>
     <ol class="steps">
       <li id="s1"><span class="n">1</span><div class="body"><h4>店名を入れて探す</h4>
-        <div class="inp"><input id="sn" type="text" placeholder="例: 居酒屋 まるきん 渋谷" autocomplete="off" aria-label="店名" enterkeyhint="search"><button class="mic" id="mic-sn" data-mic="sn" type="button" aria-label="音声入力" ${SR ? "" : "hidden"}>🎤</button></div>
-        <div class="row" style="margin-top:6px"><button class="btn main block" id="find" type="button">🔍 地図から探す</button></div>
+        <div class="inp"><input id="sn" type="text" placeholder="例: 居酒屋 まるきん 渋谷" autocomplete="off" aria-label="店名" enterkeyhint="search"><button class="mic" id="mic-sn" data-mic="sn" type="button" aria-label="音声入力" ${SR ? "" : "hidden"}>${ic("mic")}</button></div>
+        <div class="row" style="margin-top:6px"><button class="btn main block" id="find" type="button">${ic("search")}地図から探す</button></div>
         <p class="hint">店名の文字だけが、地図の検索サービス(OpenStreetMap)に送られます。</p></div></li>
       <li id="s2"><span class="n">2</span><div class="body"><h4>候補を選ぶ、または地図をタップ</h4>
         <div id="cands" class="cands"></div>
@@ -220,7 +244,7 @@ function shopForm(shop, onSaved) {
         <label class="f" for="st">電話番号</label><div class="inp"><input id="st" type="tel" placeholder="あとから入れても大丈夫" autocomplete="off"></div></div></li>
       <li id="s4"><span class="n">4</span><div class="body"><h4>キープ期限を選んで保存</h4>
         <div class="chips" id="chips"></div><div id="dayBox" style="margin-top:8px"></div>
-        <div class="row"><button class="btn main block" id="ok" type="button">✅ この内容で保存する</button></div>
+        <div class="row"><button class="btn main block" id="ok" type="button">${ic("check")}この内容で保存する</button></div>
         <p class="hint" id="okhint"></p></div></li>
     </ol>
     ${shop ? `<div class="row"><button class="btn danger block" id="del" type="button">この店を削除</button></div>` : ""}`);
@@ -235,7 +259,7 @@ function shopForm(shop, onSaved) {
       $(".n", el).textContent = d ? "✓" : id[1];
     });
     $("#okhint", ov).textContent = nm ? "" : "先に1の店名を入れてください。";
-    $("#pinline", ov).textContent = pos ? "📍 ピンを置きました。この位置が保存されます。" : "まだピンはありません(位置なしでも登録できます)。";
+    $("#pinline", ov).textContent = pos ? "ピンを置きました。この位置が保存されます。" : "まだピンはありません(位置なしでも登録できます)。";
   };
   ov.addEventListener("input", stepRefresh);
   $("#sa", ov).addEventListener("input", () => { addrAuto = false; });
@@ -248,7 +272,7 @@ function shopForm(shop, onSaved) {
   const setPin = (lat, lng, fly) => {
     pos = { lat, lng };
     if (!pin) {
-      pin = L.marker([lat, lng], { draggable: true }).addTo(map);
+      pin = L.marker([lat, lng], { draggable: true, icon: pinIcon("soon") }).addTo(map);
       pin.on("dragend", () => { const p = pin.getLatLng(); setPin(p.lat, p.lng); lookup(p.lat, p.lng); });
     } else pin.setLatLng([lat, lng]);
     if (fly) map.setView([lat, lng], Math.max(map.getZoom(), 17));
@@ -274,7 +298,7 @@ function shopForm(shop, onSaved) {
     $("#sn", ov).value = r.name || $("#sn", ov).value;
     $("#sa", ov).value = jpAddress(r); addrAuto = true;
     candLayer.clearLayers(); setPin(lat, lng, true);
-    $("#cands", ov).innerHTML = `<div class="back">✅ 「${esc(r.name || "")}」を選びました。住所と位置が入りました。</div>`;
+    $("#cands", ov).innerHTML = `<div class="back">「${esc(r.name || "")}」を選びました。住所と位置が入りました。</div>`;
   };
   const find = async () => {
     const q = $("#sn", ov).value.trim();
@@ -288,7 +312,7 @@ function shopForm(shop, onSaved) {
     candLayer.clearLayers();
     box.innerHTML = `<p class="hint">それらしいものをタップして選びます。</p>` + list.map((r, i) =>
       `<button type="button" class="cand" data-i="${i}"><b>${esc(r.name || r.display_name.split(", ")[0])}</b><span>${esc(jpAddress(r))}</span></button>`).join("");
-    list.forEach((r, i) => L.circleMarker([+r.lat, +r.lon], { radius: 8, color: "#7c2d12", fillColor: "#f59e0b", fillOpacity: .9, weight: 2 })
+    list.forEach((r, i) => L.circleMarker([+r.lat, +r.lon], { radius: 8, color: "#fffaf0", fillColor: "#c4673f", fillOpacity: .9, weight: 2 })
       .addTo(candLayer).on("click", () => pick(r)).bindTooltip(String(i + 1) + " " + (r.name || ""), { direction: "top" }));
     map.fitBounds(L.latLngBounds(list.map(r => [+r.lat, +r.lon])), { padding: [30, 30], maxZoom: 16 });
     box.onclick = e => { const b = e.target.closest(".cand"); if (b) pick(list[+b.dataset.i]); };
@@ -373,7 +397,7 @@ function keepForm(keep) {
     $("#nameBox", ov).innerHTML = st.kind === "text"
       ? `<div class="inp" style="margin-top:6px"><input id="kn" type="text" placeholder="例: 黒霧島" autocomplete="off">${micBtn("kn")}</div>`
       : `<div style="margin-top:6px"><input id="kf" type="file" accept="image/*" capture="environment" style="display:none">
-          <button class="btn block" id="pick" type="button">📷 ${st.photo ? "写真を撮り直す" : "ラベルを撮影・選択"}</button>
+          <button class="btn block" id="pick" type="button">${ic("camera")}${st.photo ? "写真を撮り直す" : "ラベルを撮影・選択"}</button>
           ${st.photo ? `<img class="photo" src="${st.photo}" alt="ラベル">` : ""}
           <div class="inp" style="margin-top:8px"><input id="kn" type="text" placeholder="ひとこと(任意)" autocomplete="off">${micBtn("kn")}</div></div>`;
     $("#kn", ov).value = prev || ""; wireMic($("#nameBox", ov));
@@ -438,12 +462,12 @@ function detail(id) {
     ${hasPos(shop) ? `<div id="dmap" class="map" style="margin-top:12px" role="application" aria-label="お店の地図"></div>` : ""}
     <div class="row">${shop ? shopLinks(shop) : ""}</div>
     <div class="row">${k.done
-      ? `<button class="btn main block" id="undo" type="button">↩ キープ中に戻す</button>`
-      : `<button class="btn main block" id="fin" type="button">✅ 飲み終えた(履歴へ)</button>`}</div>
-    <div class="row"><button class="btn" id="ed" type="button">✏️ 編集</button></div>`);
+      ? `<button class="btn main block" id="undo" type="button">${ic("undo")}キープ中に戻す</button>`
+      : `<button class="btn main block" id="fin" type="button">${ic("check")}飲み終えた(履歴へ)</button>`}</div>
+    <div class="row"><button class="btn" id="ed" type="button">${ic("edit")}編集</button></div>`);
   if (hasPos(shop)) {
     const dm = makeMap($("#dmap", ov), [shop.lat, shop.lng], 16);
-    L.marker([shop.lat, shop.lng], { title: shop.name }).addTo(dm).bindPopup(popupHtml(shop)).openPopup();
+    L.marker([shop.lat, shop.lng], { title: shop.name, icon: pinIcon(pinTone(shop.id)) }).addTo(dm).bindPopup(popupHtml(shop)).openPopup();
     const close = ov.remove.bind(ov); ov.remove = () => { dm.remove(); close(); };
     setTimeout(() => dm.invalidateSize(), 0);
   }

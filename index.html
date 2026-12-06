@@ -4,24 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="ボトルキープ">
-<meta name="theme-color" content="#14263f">
-<title>ボトルキープ期限帳</title>
+<meta name="apple-mobile-web-app-title" content="BottleKeep">
+<meta name="theme-color" content="#f6efe0">
+<title>BottleKeep ボトルキープ</title>
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
   <img class="hero" src="images/shochu-bottle-izakaya-header.jpg" alt="">
-  <div class="toptxt"><h1>ボトルキープ期限帳</h1>
-  <p id="sub" class="sub"></p></div>
+  <div class="toptxt">
+    <div class="brand"><svg class="logo" viewBox="0 0 34 52" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M13 2h8v6l.5 1.5C26 13 29 17 29 22v24a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V22c0-5 3-9 7.5-12.5L13 8z"/><path d="M12.500 32h9M12.500 36h6"/></svg>
+    <h1>BottleKeep<small>ボトルキープ</small></h1></div>
+    <p id="sub" class="sub"></p>
+  </div>
 </header>
 <main id="view"></main>
-<button id="fab" class="fab" type="button">＋ キープを登録</button>
+<button id="fab" class="fab" type="button"><span class="plus">＋</span> キープを登録</button>
 <nav class="tabs" aria-label="画面切り替え">
-  <button data-tab="list" type="button"><span class="ti"><svg viewBox="0 0 24 24"><path d="M10 2h4v4l1.5 3v11a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2V9L10 6z" fill="currentColor"/><rect x="9" y="12" width="6" height="5" fill="#fff"/></svg></span>キープ中</button>
-  <button data-tab="history" type="button"><span class="ti"><svg viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" fill="currentColor"/><path d="M8 8h8M8 12h8M8 16h5" stroke="#fff" stroke-width="1.6"/></svg></span>履歴</button>
-  <button data-tab="shops" type="button"><span class="ti"><svg viewBox="0 0 24 24"><rect x="9" y="1.5" width="6" height="2.5" rx="1" fill="currentColor"/><ellipse cx="12" cy="12" rx="7" ry="8" fill="currentColor"/><rect x="9" y="20" width="6" height="2.5" rx="1" fill="currentColor"/><path d="M6 11h12M6.5 14.5h11" stroke="#fff" stroke-width="1.2"/></svg></span>お店</button>
+  <button data-tab="list" type="button"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.500h4V6l1.500 2.500V19a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2V8.500L10 6z"/><path d="M9 13h6M9 16.500h4"/></svg></span>キープ中</button>
+  <button data-tab="history" type="button"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/></svg></span>履歴</button>
+  <button data-tab="shops" type="button"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.500-6-6.500-11a6.500 6.500 0 0 1 13 0c0 5-6.500 11-6.500 11z"/><circle cx="12" cy="10" r="2.300"/></svg></span>お店・地図</button>
 </nav>
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="app.js"></script>

@@ -1,4 +1,4 @@
-# ボトルキープ期限帳
+# BottleKeep ボトルキープ
 
 静的Webアプリ(HTML/CSS/JS、ビルド不要)。データはブラウザのlocalStorageのみ。
 
