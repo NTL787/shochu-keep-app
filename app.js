@@ -32,6 +32,13 @@ let db = load();
 /* 読み込み互換: 古いデータに無い項目を補う(既存の値は変更しない)。placeId は将来のPlaces API用(空文字=未設定) */
 function normalizeDb(d) {
   if (Array.isArray(d.shops)) d.shops.forEach(s => { if (s && typeof s.placeId !== "string") s.placeId = ""; });
+  /* 残量(%): 数値なら0〜100に収め、無ければ null(未設定)。名札の名前・写真: 無ければ空文字 */
+  if (Array.isArray(d.keeps)) d.keeps.forEach(k => {
+    if (!k || typeof k !== "object") return;
+    k.remain = typeof k.remain === "number" && Number.isFinite(k.remain) ? Math.min(100, Math.max(0, Math.round(k.remain))) : null;
+    if (typeof k.tagName !== "string") k.tagName = "";
+    if (typeof k.tagPhoto !== "string") k.tagPhoto = "";
+  });
   return d;
 }
 function load() {
@@ -66,7 +73,7 @@ function setThemePref(id) {
 }
 if (darkQuery) { const on = () => applyTheme(); darkQuery.addEventListener ? darkQuery.addEventListener("change", on) : darkQuery.addListener(on); }
 applyTheme();
-const themeCard = () => `<div class="shopcard" id="themeCard"><h3>外観設定</h3><div class="themeopts" role="radiogroup" aria-label="外観">${THEMES.map(t =>
+const themeCard = () => `<div class="panel" id="themeCard"><h3>外観設定</h3><div class="themeopts" role="radiogroup" aria-label="外観">${THEMES.map(t =>
   `<button type="button" class="themeopt${themePref() === t.id ? " on" : ""}" role="radio" aria-checked="${themePref() === t.id}" data-theme-opt="${t.id}"><span class="dot"></span><span><b>${t.label}</b><span class="d">${t.desc}</span></span></button>`).join("")}</div></div>`;
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); return true; }
@@ -79,16 +86,16 @@ const expiryOf = k => {
 };
 
 /* ---------- 画面 ---------- */
-let tab = "list";
-const view = $("#view");
-
-function render() {
-  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
-  $("#fab").classList.toggle("hide", tab === "shops");
-  if (tab === "list") renderList();
-  else if (tab === "history") renderHistory();
-  else renderShops();
-}
+let tab = "home", filter = "all", detailId = null, pendingFocus = null;
+const view = $("#view"), topEl = $("#top");
+const TABS = [
+  { id: "home", label: "ホーム", icon: "home" },
+  { id: "bottles", label: "ボトル", icon: "bottle" },
+  { id: "shops", label: "お店", icon: "store" },
+  { id: "map", label: "地図", icon: "pin" },
+  { id: "settings", label: "設定", icon: "gear" }
+];
+let pageMaps = [];   /* 画面ごとに作る地図(画面切り替え時に破棄) */
 
 const ICON = {
   phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
@@ -96,11 +103,23 @@ const ICON = {
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.500 6.500l4 4"/>',
   search: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21"/>',
+  stop: '<rect x="6.500" y="6.500" width="11" height="11" rx="2" fill="currentColor"/>',
   camera: '<path d="M4 8h3l1.500-2.500h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>',
+  image: '<rect x="3.500" y="4.500" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.600"/><path d="M4 18l5-5 4 4 3-3 4 4"/>',
   check: '<path d="M4.500 12.500l5 5L19.500 7"/>',
   undo: '<path d="M9 6L4 11l5 5"/><path d="M4.500 11H15a5 5 0 0 1 0 10h-3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
-  paste: '<rect x="6" y="5" width="12" height="16" rx="2"/><path d="M9 5V3.500h6V5M9 11h6M9 15h4"/>'
+  paste: '<rect x="6" y="5" width="12" height="16" rx="2"/><path d="M9 5V3.500h6V5M9 11h6M9 15h4"/>',
+  home: '<path d="M4 11l8-7 8 7"/><path d="M6 9.500V20h12V9.500"/><path d="M10 20v-5.500h4V20"/>',
+  bottle: '<path d="M10 2.500h4V6l1.500 2.500V19a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2V8.500L10 6z"/><path d="M9 13h6M9 16.500h4"/>',
+  store: '<path d="M4 9l1.500-5h13L20 9z"/><path d="M5 9v11h14V9"/><path d="M10 20v-5.500h4V20"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.500"/><path d="M12 2.500v2.500M12 19v2.500M2.500 12H5M19 12h2.500"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  chev: '<path d="M9 5l7 7-7 7"/>',
+  trash: '<path d="M5 7h14M10 7V4.500h4V7M7 7l1 13h8l1-13"/>',
+  cal: '<rect x="4" y="5.500" width="16" height="14.500" rx="2"/><path d="M4 10h16M8.500 3.500v4M15.500 3.500v4"/>',
+  tag: '<path d="M3.500 12.500v-8h8l9 9-8 8z"/><circle cx="8" cy="9" r="1.300"/>',
+  alert: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>'
 };
 const ic = (n, c = "ic") => `<svg class="${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
 /* 期限の色はCSS変数(テーマで切り替わる)を参照する */
@@ -109,49 +128,140 @@ const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(
 const bottleSvg = (col, cls = "bico") => `<svg class="${cls}" viewBox="0 0 34 52" fill="none" style="stroke:${col}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M13 2h8v6l.5 1.500C26 13 29 17 29 22v24a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V22c0-5 3-9 7.500-12.500L13 8z"/><rect x="9" y="27" width="16" height="14" rx="1.500" style="fill:${col}" fill-opacity=".12"/><path d="M12.500 32h9M12.500 36h6"/></svg>`;
 const emptyArt = () => `<img class="emptyimg" src="images/empty-glass-bottle-tag.jpg" alt="空のグラスと名札">`;
 const CATCH = `<div class="catch"><span>お気に入りの“ボトル”を、</span><span>うっかり期限切れにしない。</span></div>`;
-function bottleHtml(k, cls) {
+
+/* 期限まわりの表示 */
+const tone = d => d < 0 ? "bad" : d <= 7 ? "soon" : d <= 30 ? "warn" : "ok";
+const dayText = d => d < 0 ? `期限切れ${-d}日` : d === 0 ? "今日まで" : `あと${d}日`;
+const NEAR_DAYS = 7;   /* 「期限間近」= 7日以内(期限切れを含む)。地図の凡例と同じ基準 */
+const activeItems = () => db.keeps.filter(k => !k.done).map(k => { const exp = expiryOf(k); return { k, exp, d: daysLeft(exp) }; })
+  .sort((a, b) => a.exp.localeCompare(b.exp) || a.k.date.localeCompare(b.k.date));
+const doneItems = () => db.keeps.filter(k => k.done).sort((a, b) => (b.doneAt || "").localeCompare(a.doneAt || ""));
+const hasRemain = k => typeof k.remain === "number" && Number.isFinite(k.remain);
+const bottleName = k => esc(k.name) || (k.kind === "photo" ? "(ラベル写真)" : "(名前なし)");
+const shopName = k => { const s = shopOf(k.shopId); return esc(s ? s.name : "(店不明)"); };
+
+function thumbHtml(k, t) {
   return k.kind === "photo" && k.photo
-    ? `<img class="thumb" src="${k.photo}" alt="ボトルのラベル写真">${esc(k.name) || "(ラベル写真)"}`
-    : bottleSvg(BCOL[cls] || BCOL.gray) + (esc(k.name) || "(名前なし)");
+    ? `<img class="rthumb" src="${esc(k.photo)}" alt="ボトルのラベル写真">`
+    : `<span class="rthumb ico">${bottleSvg(BCOL[t] || BCOL.gray)}</span>`;
+}
+function remainHtml(k, withLabel = true) {
+  if (!hasRemain(k)) return withLabel ? `<span class="rrem none">残量 未設定</span>` : "";
+  const p = k.remain;
+  return `<span class="rrem"><span class="rbar${p <= 20 ? " low" : ""}" role="img" aria-label="残量 約${p}%"><i style="width:${p}%"></i></span>${withLabel ? `<span class="rpct">残り約${p}%</span>` : ""}</span>`;
+}
+/* ボトルの行(一覧・ホーム共通)。compact=ホーム用(残量バー無し) */
+function bottleRow(k, compact) {
+  const done = !!k.done, d = done ? 0 : daysLeft(expiryOf(k)), t = done ? "gray" : tone(d);
+  return `<button class="brow${compact ? " compact" : ""}" data-id="${k.id}" type="button">${thumbHtml(k, t)}
+    <span class="rbody"><span class="rtop"><b class="rname">${bottleName(k)}</b><span class="badge ${t}">${done ? "飲みきり済" : dayText(d)}</span></span>
+    <span class="rshop">${shopName(k)}</span>${compact ? "" : remainHtml(k)}</span>${compact ? `<span class="chev">${ic("chev")}</span>` : ""}</button>`;
 }
 
-function renderList() {
-  const items = db.keeps.filter(k => !k.done).map(k => ({ k, exp: expiryOf(k) })).sort((a, b) => a.exp.localeCompare(b.exp) || a.k.date.localeCompare(b.k.date));
-  const late = items.filter(i => daysLeft(i.exp) < 0).length;
-  const soon = items.filter(i => { const d = daysLeft(i.exp); return d >= 0 && d <= 7; }).length;
-  $("#sub").textContent = items.length
-    ? `キープ中 ${items.length}本` + (late ? ` ／ 期限切れ ${late}本` : "") + (soon ? ` ／ 7日以内 ${soon}本` : "")
-    : "期限が近い順に並びます";
-  if (!items.length) {
-    view.innerHTML = `<div class="empty">${emptyArt()}<b>キープ中のボトルはありません。</b><br>${db.shops.length ? "下の「＋ キープを登録」から追加しましょう。" : "まずは「お店」タブでお店を登録してから、<br>「＋ キープを登録」でボトルを追加しましょう。"}</div>`;
+function setTop(o) {
+  if (o.home) {
+    topEl.className = "top home";
+    topEl.innerHTML = `<img class="hero" src="images/shochu-bottle-izakaya-header.jpg" alt="">
+      <div class="toptxt"><div class="brand"><svg class="logo" viewBox="0 0 34 52" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M13 2h8v6l.5 1.5C26 13 29 17 29 22v24a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V22c0-5 3-9 7.500-12.500L13 8z"/><path d="M12.500 32h9M12.500 36h6"/></svg>
+      <h1>BottleKeep<small>ボトルキープ</small></h1></div></div>`;
     return;
   }
-  view.innerHTML = CATCH + items.map(({ k, exp }) => {
-    const d = daysLeft(exp);
-    const cls = d < 0 ? "bad" : d <= 7 ? "soon" : d <= 30 ? "warn" : "ok";
-    const big = d < 0 ? `<small>期限切れ</small><b>${-d}</b><small>日</small>` : d === 0 ? `<b>今日</b><small>まで</small>` : `<small>あと</small><b>${d}</b><small>日</small>`;
-    const shop = shopOf(k.shopId);
-    return `<button class="card" data-id="${k.id}" type="button">
-      <div class="days ${cls}">${big}</div>
-      <div class="info"><div class="bottle">${bottleHtml(k, cls)}</div><div class="shop">${esc(shop ? shop.name : "(店不明)")}</div>
-      <div class="dates"><div>期限 <strong>${jp(exp)}</strong></div><div>キープ日 ${jp(k.date)}</div></div></div>
-      <span class="chev">›</span></button>`;
-  }).join("");
+  topEl.className = "top bar";
+  topEl.innerHTML = `<div class="barin">${o.back ? `<button class="ibtn" id="tBack" type="button" aria-label="戻る">${ic("back")}</button>` : `<span class="ibtn ph"></span>`}
+    <h1 class="bart">${o.title}</h1><span class="bara">${o.action || `<span class="ibtn ph"></span>`}</span></div>`;
 }
 
-function renderHistory() {
-  $("#sub").textContent = "飲み終えたキープ";
-  const items = db.keeps.filter(k => k.done).sort((a, b) => (b.doneAt || "").localeCompare(a.doneAt || ""));
-  if (!items.length) { view.innerHTML = `<div class="empty">${emptyArt()}履歴はまだありません。<br>飲み終えたボトルがここに並びます。</div>`; return; }
-  view.innerHTML = items.map(k => {
-    const shop = shopOf(k.shopId);
-    return `<button class="card" data-id="${k.id}" type="button"><div class="days gray"><small>飲み終えた</small><b style="font-size:1.1rem">${k.doneAt ? jp(k.doneAt).replace(/^\d+年/, "") : ""}</b></div>
-      <div class="info"><div class="bottle">${bottleHtml(k, "gray")}</div><div class="shop">${esc(shop ? shop.name : "(店不明)")}</div>
-      <div class="dates"><div>キープ日 ${jp(k.date)}</div></div></div><span class="chev">›</span></button>`;
-  }).join("");
+function render() {
+  pageMaps.forEach(m => { try { m.remove(); } catch (_) {} }); pageMaps = []; shopsMap = null; shopMarkers = {};
+  if (detailId && !db.keeps.some(k => k.id === detailId)) detailId = null;
+  $("#nav").querySelectorAll("button").forEach(b => { const on = b.dataset.tab === tab; b.classList.toggle("on", on); b.setAttribute("aria-current", on ? "page" : "false"); });
+  if (tab === "home") renderHome();
+  else if (tab === "bottles") detailId ? renderDetail(db.keeps.find(k => k.id === detailId)) : renderBottles();
+  else if (tab === "shops") renderShops();
+  else if (tab === "map") renderMapTab();
+  else renderSettings();
+  if (pendingFocus) { const id = pendingFocus; pendingFocus = null; focusShop(id); }
+}
+function go(t, opts = {}) {
+  tab = t; detailId = opts.detail || null;
+  if (opts.filter) filter = opts.filter;
+  render(); window.scrollTo(0, 0);
 }
 
-/* ---------- 地図(Leaflet + OpenStreetMap。APIキー不要) ---------- */
+/* ホーム */
+function renderHome() {
+  setTop({ home: true });
+  const items = activeItems(), near = items.filter(i => i.d <= NEAR_DAYS).length;
+  const ev = [];
+  db.keeps.forEach(k => { if (k.date) ev.push({ k, date: k.date, kind: "keep" }); if (k.done && k.doneAt) ev.push({ k, date: k.doneAt, kind: "done" }); });
+  ev.sort((a, b) => b.date.localeCompare(a.date) || (a.kind === "done" ? -1 : 1));
+  const md = s => { const d = parse(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
+  view.innerHTML = `<section class="greet"><h2>おかえりなさい</h2><p>ボトルの様子をチェックしましょう</p></section>
+    <div class="stats">
+      <button class="stat" data-go="bottles" data-filter="all" type="button">${ic("bottle")}<small>キープ中</small><b>${items.length}<span>本</span></b></button>
+      <button class="stat warnc" data-go="bottles" data-filter="near" type="button">${ic("alert")}<small>期限間近</small><b>${near}<span>本</span></b></button>
+      <button class="stat" data-go="shops" type="button">${ic("store")}<small>登録店舗</small><b>${db.shops.length}<span>軒</span></b></button>
+    </div>
+    ${db.keeps.length ? "" : `<div class="empty">${emptyArt()}<b>キープ中のボトルはありません。</b><br>${db.shops.length ? "下の「新規登録」から追加しましょう。" : "まずは「お店」でお店を登録してから、<br>ボトルを追加しましょう。"}</div>`}
+    ${items.length ? `<h3 class="sech">まもなく期限のボトル</h3><div class="blist">${items.slice(0, 3).map(i => bottleRow(i.k, true)).join("")}</div>` : ""}
+    ${ev.length ? `<div class="sechrow"><h3 class="sech">最近の記録</h3><button class="link" data-go="bottles" data-filter="all" type="button">すべて見る</button></div>
+      <div class="blist">${ev.slice(0, 4).map(e => `<button class="rec" data-id="${e.k.id}" type="button"><span class="rdot ${e.kind}"></span><span class="rbody"><b class="rname">${bottleName(e.k)}</b><span class="rshop">${shopName(e.k)} ・ ${e.kind === "done" ? "飲みきりました" : "キープしました"}</span></span><span class="rdate">${md(e.date)}</span></button>`).join("")}</div>` : ""}
+    ${CATCH}
+    <button class="btn main block newbtn" id="newKeep" type="button">${ic("plus")}新規登録</button>`;
+}
+
+/* ボトル一覧 */
+function renderBottles() {
+  setTop({ title: "ボトル一覧", action: `<button class="ibtn add" id="addKeep" type="button" aria-label="ボトルを追加">${ic("plus")}</button>` });
+  const items = activeItems(), near = items.filter(i => i.d <= NEAR_DAYS), done = doneItems();
+  const chips = [["all", `すべて (${items.length})`], ["near", `期限間近 (${near.length})`], ["done", `飲みきり済 (${done.length})`]];
+  const list = filter === "done" ? done.map(k => bottleRow(k)) : (filter === "near" ? near : items).map(i => bottleRow(i.k));
+  const emptyMsg = filter === "done" ? "飲みきったボトルはまだありません。" : filter === "near" ? "期限間近のボトルはありません。" : "キープ中のボトルはありません。";
+  view.innerHTML = `<div class="fchips" role="tablist" aria-label="絞り込み">${chips.map(([id, l]) => `<button type="button" role="tab" class="fchip${filter === id ? " on" : ""}" aria-selected="${filter === id}" data-filter="${id}">${l}</button>`).join("")}</div>` +
+    (list.length ? `<div class="blist">${list.join("")}</div>`
+      : `<div class="empty">${emptyArt()}<b>${emptyMsg}</b>${filter === "all" ? `<br>${db.shops.length ? "右上の「＋」から追加しましょう。" : "まずは「お店」でお店を登録してから、<br>ボトルを追加しましょう。"}` : ""}</div>`);
+}
+
+/* ボトル詳細 */
+function renderDetail(k) {
+  const shop = shopOf(k.shopId), exp = expiryOf(k), n = daysLeft(exp), t = k.done ? "gray" : tone(n);
+  const rl = k.rule ? `${ruleLabel(k.rule)}(このキープだけ)` : shop ? `${ruleLabel(shop.rule)}(店の設定)` : "";
+  setTop({ title: "ボトル詳細", back: true, action: `<button class="ibtn" id="dEdit" type="button" aria-label="編集">${ic("edit")}</button>` });
+  const photo = k.kind === "photo" && k.photo;
+  view.innerHTML = `<div class="dhero${photo ? " has" : ""}">${photo ? `<img src="${esc(k.photo)}" alt="ボトルのラベル写真">` : bottleSvg(BCOL[t] || BCOL.gray, "dbig")}
+      <div class="dtxt"><h2>${bottleName(k)}</h2><p>${shopName(k)}</p></div></div>
+    <div class="dcard">
+      <div class="drow"><div class="dh">${ic("bottle", "ic sm")}残量<b>${hasRemain(k) ? `約${k.remain}%` : "未設定"}</b></div>${hasRemain(k) ? remainHtml(k, false) : ""}</div>
+      <div class="drow"><div class="dh">${ic("cal", "ic sm")}${k.done ? "状態" : "キープ期限"}</div>
+        <div class="dv">${k.done ? `飲みきり済${k.doneAt ? `(${jp(k.doneAt)})` : ""}` : `${jp(exp)} <span class="dtone ${t}">(${dayText(n)})</span>`}</div></div>
+      <div class="drow"><div class="dh">${ic("alert", "ic sm")}キープした日 / 期限のルール</div><div class="dv">${jp(k.date)} ／ ${esc(rl)}</div></div>
+      ${k.memo ? `<div class="drow"><div class="dh">${ic("edit", "ic sm")}メモ</div><div class="dv pre">${esc(k.memo)}</div></div>` : ""}
+      <div class="drow"><div class="dh">${ic("tag", "ic sm")}名札</div>
+        ${k.tagName || k.tagPhoto ? `<div class="tagbox">${k.tagPhoto ? `<img class="tagimg" src="${esc(k.tagPhoto)}" alt="名札の写真">` : ""}<div class="dv">${k.tagName ? esc(k.tagName) : `<span class="mut">(名前なし)</span>`}</div></div>` : `<div class="dv mut">未設定</div>`}</div>
+      ${shop ? `<div class="drow"><div class="dh">${ic("store", "ic sm")}お店</div><div class="dv"><b>${esc(shop.name)}</b>${shop.addr ? `<br>${esc(shop.addr)}` : ""}${shop.tel ? `<br>${esc(shop.tel)}` : ""}</div></div>` : ""}
+    </div>
+    ${hasPos(shop) ? `<div id="dmap" class="map" role="application" aria-label="お店の地図"></div>` : ""}
+    <div class="row">${shop ? shopLinks(shop) : ""}</div>
+    <div class="row">${k.done
+      ? `<button class="btn main block" id="undo" type="button">${ic("undo")}キープ中に戻す</button>`
+      : `<button class="btn main block" id="fin" type="button">${ic("check")}飲みきりにする</button>`}</div>
+    <div class="row"><button class="btn" id="ed" type="button">${ic("edit")}編集</button><button class="btn danger" id="dDel" type="button">${ic("trash")}削除</button></div>`;
+  if (hasPos(shop)) {
+    const dm = makeMap($("#dmap"), [shop.lat, shop.lng], 16); pageMaps.push(dm);
+    L.marker([shop.lat, shop.lng], { title: shop.name, icon: pinIcon(pinTone(shop.id)) }).addTo(dm).bindPopup(popupHtml(shop)).openPopup();
+    setTimeout(() => dm.invalidateSize(), 0);
+  }
+  const fin = $("#fin"), undo = $("#undo");
+  if (fin) fin.onclick = () => { k.done = true; k.doneAt = fmt(today()); save(); render(); };
+  if (undo) undo.onclick = () => { k.done = false; delete k.doneAt; save(); render(); };
+  const edit = () => keepForm(k);
+  $("#ed").onclick = edit; $("#dEdit").onclick = edit;
+  $("#dDel").onclick = () => {
+    if (confirm("このキープを完全に削除しますか?(履歴にも残りません)")) { db.keeps = db.keeps.filter(x => x !== k); save(); go("bottles"); }
+  };
+}
+
+/* 地図(Leaflet + OpenStreetMap。APIキー不要) */
 const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const JP_CENTER = [36.2, 138.2];
 const hasPos = s => s && Number.isFinite(s.lat) && Number.isFinite(s.lng);
@@ -171,42 +281,56 @@ function pinTone(shopId) {
 const pinIcon = tone => L.divIcon({ className: "bkpin", iconSize: [30, 40], iconAnchor: [15, 38], popupAnchor: [0, -34],
   html: `<svg viewBox="0 0 30 40" width="30" height="40"><path d="M15 38C15 38 3 25 3 14.500a12 12 0 0 1 24 0C27 25 15 38 15 38z" style="fill:${PINCOL[tone]}" stroke="#fffaf0" stroke-width="2"/><circle cx="15" cy="14.500" r="4.500" fill="#fffaf0"/></svg>` });
 let shopsMap = null, shopMarkers = {};
-function drawShopsMap() {
-  if (shopsMap) { shopsMap.remove(); shopsMap = null; }
-  shopMarkers = {};
-  const el = $("#shopsMap"); if (!el) return;
-  const pinned = db.shops.filter(hasPos);
-  shopsMap = makeMap(el, JP_CENTER, 5);
-  pinned.forEach(s => { shopMarkers[s.id] = L.marker([s.lat, s.lng], { title: s.name, icon: pinIcon(pinTone(s.id)) }).addTo(shopsMap).bindPopup(popupHtml(s)); });
-  if (pinned.length === 1) shopsMap.setView([pinned[0].lat, pinned[0].lng], 16);
-  else if (pinned.length) shopsMap.fitBounds(L.latLngBounds(pinned.map(s => [s.lat, s.lng])), { padding: [30, 30], maxZoom: 16 });
-}
-function focusShop(id) {
-  const s = shopOf(id), mk = shopMarkers[id]; if (!shopsMap || !mk) return;
-  $("#shopsMap").scrollIntoView({ behavior: "smooth", block: "center" });
-  shopsMap.setView([s.lat, s.lng], 17); mk.openPopup();
-}
 
 function shopLinks(s) {
   return s.tel ? `<a class="btn" href="tel:${esc(s.tel.replace(/[^\d+]/g, ""))}">${ic("phone")}電話する</a>` : "";
 }
+function shopStats(id) {
+  const ds = db.keeps.filter(k => !k.done && k.shopId === id).map(k => daysLeft(expiryOf(k)));
+  return { n: ds.length, min: ds.length ? Math.min(...ds) : null };
+}
+const shopSummary = id => { const st = shopStats(id); return st.n ? `キープ ${st.n}本 ・ 直近の期限 <span class="dtone ${tone(st.min)}">${dayText(st.min)}</span>` : `<span class="mut">キープ中のボトルはありません</span>`; };
+
+/* お店 */
 function renderShops() {
-  $("#sub").textContent = "お店ごとのキープ期限を設定";
-  const pinned = db.shops.filter(hasPos).length;
-  view.innerHTML = `<button class="btn main block" id="addShop" type="button">${ic("plus")}お店を登録</button><div style="height:12px"></div>` +
-    (db.shops.length ? `<div class="mapbox"><div id="shopsMap" class="map big" role="application" aria-label="登録したお店の地図"></div>
-      <div class="legend"><span><i style="background:var(--c-soon)"></i>7日以内</span><span><i style="background:var(--c-warn)"></i>8〜30日</span><span><i style="background:var(--c-ok)"></i>31日以上</span></div>
-      <p class="hint">${pinned ? `ピンをタップすると店名が出ます(${pinned}店を表示中)。` : "位置を登録したお店が、ここにピンで表示されます。"}</p></div>` : "") +
-    (db.shops.length ? db.shops.map(s => `<div class="shopcard"><h3>${esc(s.name)}</h3>
-      <p><strong>キープ期限: ${ruleLabel(s.rule)}</strong></p>
-      ${s.addr ? `<p>${ic("pin","ic sm")}${esc(s.addr)}</p>` : ""}${s.tel ? `<p>${ic("phone","ic sm")}${esc(s.tel)}</p>` : ""}
+  setTop({ title: "お店" });
+  view.innerHTML = `<button class="btn main block" id="addShop" type="button">${ic("plus")}お店を追加</button><div style="height:12px"></div>` +
+    (db.shops.length ? db.shops.map(s => `<div class="shopcard"><div class="sctop"><span class="sthumb">${ic("store")}</span>
+      <div class="scbody"><h3>${esc(s.name)}</h3>${s.addr ? `<p class="scaddr">${esc(s.addr)}</p>` : ""}<p class="scsum">${shopSummary(s.id)}</p>
+      <p class="scrule">キープ期限: ${ruleLabel(s.rule)}${s.tel ? ` ・ ${esc(s.tel)}` : ""}</p></div></div>
       <div class="row">${hasPos(s) ? `<button class="btn" data-focus-shop="${s.id}" type="button">${ic("pin")}地図で見る</button>` : `<button class="btn" data-edit-shop="${s.id}" type="button">${ic("pin")}位置を登録</button>`}${shopLinks(s)}${hasPos(s) ? `<button class="btn" data-edit-shop="${s.id}" type="button">${ic("edit")}編集</button>` : ""}</div></div>`).join("")
-      : `<div class="empty">${emptyArt()}<b>お店が未登録です。</b><br>上の「${ic("plus")}お店を登録」から、よく行くお店を追加しましょう。</div>`) +
-    `<div class="shopcard"><h3>バックアップ</h3><p class="hint">データはこの端末のブラウザ内だけに保存されます。機種変更などの前に書き出しておくと安心です。</p>
-      <div class="row"><button class="btn" id="exp" type="button">書き出し</button><button class="btn" id="imp" type="button">読み込み</button></div></div>` + themeCard();
-  drawShopsMap();
+      : `<div class="empty">${emptyArt()}<b>お店が未登録です。</b><br>上の「お店を追加」から、よく行くお店を登録しましょう。</div>`);
 }
 
+/* 地図 */
+function renderMapTab() {
+  setTop({ title: "お店の地図" });
+  if (!db.shops.length) { view.innerHTML = `<div class="empty">${emptyArt()}<b>お店が未登録です。</b><br>登録したお店が、ここにピンで表示されます。<br><br><button class="btn main" data-go="shops" type="button">お店を追加する</button></div>`; return; }
+  const pinned = db.shops.filter(hasPos);
+  view.innerHTML = `<div class="mapbox"><div id="shopsMap" class="map big" role="application" aria-label="登録したお店の地図"></div>
+      <div class="legend"><span><i style="background:var(--c-soon)"></i>7日以内</span><span><i style="background:var(--c-warn)"></i>8〜30日</span><span><i style="background:var(--c-ok)"></i>31日以上</span><span><i style="background:var(--c-none)"></i>キープなし</span></div></div>
+    <div id="mapinfo" class="mapinfo"><p class="hint">${pinned.length ? `ピンをタップするとお店の情報が出ます(${pinned.length}店を表示中)。` : "位置を登録したお店が、ここにピンで表示されます。「お店」から位置を登録できます。"}</p></div>`;
+  shopsMap = makeMap($("#shopsMap"), JP_CENTER, 5); pageMaps.push(shopsMap);
+  pinned.forEach(s => { shopMarkers[s.id] = L.marker([s.lat, s.lng], { title: s.name, icon: pinIcon(pinTone(s.id)) }).addTo(shopsMap).bindPopup(popupHtml(s)).on("click", () => showMapInfo(s.id)); });
+  if (pinned.length === 1) shopsMap.setView([pinned[0].lat, pinned[0].lng], 16);
+  else if (pinned.length) shopsMap.fitBounds(L.latLngBounds(pinned.map(s => [s.lat, s.lng])), { padding: [30, 30], maxZoom: 16 });
+}
+function showMapInfo(id) {
+  const s = shopOf(id), box = $("#mapinfo"); if (!s || !box) return;
+  box.innerHTML = `<div class="shopcard"><div class="sctop"><span class="sthumb">${ic("store")}</span><div class="scbody"><h3>${esc(s.name)}</h3>${s.addr ? `<p class="scaddr">${esc(s.addr)}</p>` : ""}<p class="scsum">${shopSummary(s.id)}</p></div></div>
+    <div class="row">${shopLinks(s)}<button class="btn" data-edit-shop="${s.id}" type="button">${ic("edit")}編集</button></div></div>`;
+}
+function focusShop(id) {
+  const s = shopOf(id), mk = shopMarkers[id]; if (!shopsMap || !mk) return;
+  shopsMap.setView([s.lat, s.lng], 17); mk.openPopup(); showMapInfo(id);
+}
+
+/* 設定 */
+function renderSettings() {
+  setTop({ title: "設定" });
+  view.innerHTML = themeCard() + `<div class="panel"><h3>バックアップ</h3><p class="hint">データはこの端末のブラウザ内だけに保存されます。機種変更などの前に書き出しておくと安心です。</p>
+      <div class="row"><button class="btn" id="exp" type="button">書き出し</button><button class="btn" id="imp" type="button">読み込み</button></div></div>`;
+}
 /* ---------- シート(ダイアログ) ---------- */
 function sheet(html) {
   const ov = document.createElement("div");
@@ -216,35 +340,83 @@ function sheet(html) {
   ov.querySelectorAll("[data-close]").forEach(b => b.onclick = () => ov.remove());
   document.documentElement.classList.add("locked");
   const origRemove = ov.remove.bind(ov);
-  ov.remove = () => { document.documentElement.classList.remove("locked"); origRemove(); };
+  ov.remove = () => { stopAllMics(); document.documentElement.classList.remove("locked"); origRemove(); };
   document.body.appendChild(ov);
   ov.querySelector(".sheet").scrollTop = 0;
   return ov;
 }
 
-/* 音声入力 */
+
+/* ---------- 音声入力 ----------
+   開始: マイクボタンをタップ → ボタンが赤く脈打つ停止アイコンに変わり、欄の下に「聞き取り中…タップで終了」バーと残り秒数が出る。
+   終了: 同じボタンをもう一度タップ / 無音で自動終了 / 上限(MIC_MAX秒)で自動終了 / 画面を閉じる・隠す。
+   中間結果はその場で入力欄に表示する。終了・エラー時は finish() で必ず表示を元に戻す。 */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const micBtn = id => SR ? `<button class="mic" type="button" data-mic="${id}" aria-label="音声入力">${ic("mic")}</button>` : "";
+const MIC_MAX = 15;
+const MIC_ERR = {
+  "not-allowed": "マイクの使用が許可されていません。Safariの設定でマイクを許可するか、Safariで開き直してください。",
+  "service-not-allowed": "音声認識が使えません。iPhoneの「設定 > 一般 > キーボード > 音声入力」がオフの可能性があります。オンにしてから試してください。",
+  "network": "音声認識には通信が必要です。電波の良いところで試してください。",
+  "no-speech": "声が聞き取れませんでした。もう一度、マイクの近くで話してください。",
+  "audio-capture": "マイクが使えませんでした。他のアプリがマイクを使っていないか確認してください。"
+};
+const micBtn = id => SR ? `<button class="mic" type="button" data-mic="${id}" aria-label="音声入力を開始" aria-pressed="false">${ic("mic")}</button>` : "";
+let activeMic = null;   /* 今録音中のもの { btn, stop }。同時に録音するのは1つだけ */
+function stopAllMics() { if (activeMic) activeMic.stop(); }
 function wireMic(root) {
   root.querySelectorAll("[data-mic]").forEach(b => b.onclick = () => {
-    const el = root.querySelector("#" + b.dataset.mic);
-    const r = new SR(); r.lang = "ja-JP"; r.interimResults = false; r.maxAlternatives = 1;
-    b.classList.add("rec");
-    r.onresult = e => { const t = e.results[0][0].transcript; el.value = el.value ? el.value + " " + t : t; el.dispatchEvent(new Event("input", { bubbles: true })); };
-    r.onerror = e => {
-      const msgs = {
-        "not-allowed": "マイクの使用が許可されていません。Safariの設定でマイクを許可するか、Safariで開き直してください。",
-        "service-not-allowed": "音声認識が使えません。iPhoneの「設定 > 一般 > キーボード > 音声入力」がオフの可能性があります。オンにしてから試してください。",
-        "network": "音声認識には通信が必要です。電波の良いところで試してください。",
-        "no-speech": "声が聞き取れませんでした。もう一度、マイクの近くで話してください。",
-        "audio-capture": "マイクが使えませんでした。他のアプリがマイクを使っていないか確認してください。"
-      };
-      alert(msgs[e.error] || ("音声認識ができませんでした(" + e.error + ")。Safariで開き直すと動くことがあります。"));
-    };
-    r.onend = () => b.classList.remove("rec");
-    try { r.start(); } catch (e) { b.classList.remove("rec"); }
+    if (activeMic && activeMic.btn === b) { activeMic.stop(); return; }   /* 録音中に再タップ = 終了 */
+    stopAllMics();
+    startMic(b, root.querySelector("#" + b.dataset.mic));
   });
 }
+function startMic(b, el) {
+  if (!el) return;
+  const inp = b.closest(".inp") || b.parentElement;
+  const prev = inp.nextElementSibling; if (prev && prev.classList.contains("micbar")) prev.remove();
+  const bar = document.createElement("div"); bar.className = "micbar"; bar.setAttribute("role", "status"); inp.after(bar);
+  const base = el.value;
+  let left = MIC_MAX, finished = false, stopping = false, heard = false, note = "", tick = 0, guard = 0, hard = 0;
+  const idle = () => {   /* ボタンと欄を録音前の見た目へ戻す(何度呼んでも安全) */
+    b.classList.remove("rec"); b.setAttribute("aria-pressed", "false"); b.setAttribute("aria-label", "音声入力を開始"); b.innerHTML = ic("mic");
+    el.classList.remove("listening");
+  };
+  const finish = (msg, isErr) => {
+    if (finished) return; finished = true;
+    clearInterval(tick); clearTimeout(guard); clearTimeout(hard);
+    if (activeMic && activeMic.btn === b) activeMic = null;
+    idle();
+    if (msg) { bar.className = "micbar " + (isErr ? "err" : "info"); bar.textContent = msg; setTimeout(() => bar.remove(), isErr ? 9000 : 4000); }
+    else bar.remove();
+  };
+  const stop = () => {
+    if (finished || stopping) return; stopping = true;
+    idle(); bar.className = "micbar info"; bar.textContent = "文字にしています…";
+    try { r.stop(); } catch (_) {}
+    hard = setTimeout(() => { try { r.abort(); } catch (_) {} finish(note); }, 1500);   /* onend が来なくても必ず戻す */
+  };
+  const showCount = () => { bar.innerHTML = `<span class="micdot"></span><b>聞き取り中…</b> <span class="micgo">もう一度マイクをタップで終了</span><span class="miccount">あと${left}秒</span>`; };
+  const startTick = () => {
+    if (tick) return;
+    tick = setInterval(() => { left--; if (left <= 0) { note = `${MIC_MAX}秒たったので自動で終了しました。`; stop(); } else if (!stopping) showCount(); }, 1000);
+  };
+  const r = new SR(); r.lang = "ja-JP"; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+  r.onstart = startTick; r.onaudiostart = startTick;
+  r.onresult = e => {   /* 確定済み+途中の結果を、録音開始前の文字の後ろにその場で反映 */
+    let t = ""; heard = true;
+    for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
+    el.value = base && t ? base + " " + t : base || t;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  r.onerror = e => { if (e.error === "aborted") finish(note); else finish(MIC_ERR[e.error] || ("音声認識ができませんでした(" + e.error + ")。Safariで開き直すと動くことがあります。"), true); };
+  r.onend = () => finish(note || (heard || stopping ? "" : MIC_ERR["no-speech"]), !note && !heard && !stopping);
+  b.classList.add("rec"); b.setAttribute("aria-pressed", "true"); b.setAttribute("aria-label", "音声入力を終了"); b.innerHTML = ic("stop");
+  el.classList.add("listening"); showCount();
+  activeMic = { btn: b, stop };
+  guard = setTimeout(() => { note = "時間がかかったため終了しました。"; stop(); }, (MIC_MAX + 15) * 1000);   /* 開始できないまま居座る場合の保険 */
+  try { r.start(); } catch (_) { finish("音声入力を開始できませんでした。少し待ってからもう一度タップしてください。", true); }
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopAllMics(); });
 const field = (id, label, tag, extra = "") =>
   `<label class="f" for="${id}">${label}</label><div class="inp">${tag === "textarea" ? `<textarea id="${id}" ${extra}></textarea>` : `<input id="${id}" type="${tag}" ${extra}>`}${tag === "text" || tag === "textarea" ? micBtn(id) : ""}</div>`;
 
@@ -380,11 +552,11 @@ function shopForm(shop, onSaved) {
   let pos = hasPos(s) ? { lat: s.lat, lng: s.lng } : null;
   let addrAuto = !s.addr;   /* 住所欄が自動入力のままなら、ピン移動で更新してよい */
   const ov = sheet(`<h2>${shop ? "お店を編集" : "お店を登録"}<button class="x" data-close type="button" aria-label="閉じる">✕</button></h2>
-    <p class="hint">${shop ? "内容を直して「保存する」を押してください。" : "登録は4ステップ。<b>店名で探して、候補を選ぶだけ</b>です。"}</p>
-    <div class="seg" role="tablist" aria-label="お店の探し方"><button type="button" class="on" role="tab" aria-selected="true" data-mode="search">お店を検索</button><button type="button" role="tab" aria-selected="false" data-mode="gmap">Googleマップから追加</button></div>
+    <p class="hint">${shop ? "内容を直して「保存する」を押してください。" : "登録は4ステップ。<b>Googleマップのプラスコードを貼る</b>のがいちばん確実です。"}</p>
+    <div class="seg" role="tablist" aria-label="お店の探し方"><button type="button" class="on" role="tab" aria-selected="true" data-mode="gmap">Googleマップから追加</button><button type="button" role="tab" aria-selected="false" data-mode="search">店名で検索(補助)</button></div>
     <ol class="steps">
-      <li id="s1"><span class="n">1</span><div class="body"><h4 id="s1h">店名を入れて探す</h4>
-        <div id="paneUrl" hidden>
+      <li id="s1"><span class="n">1</span><div class="body"><h4 id="s1h">Googleマップから位置を取り込む</h4>
+        <div id="paneUrl">
           <ol class="gsteps">
             <li><span class="gn">1</span><span>下のボタンから<b>Googleマップで店を開く</b><small>(店名を入れておくと、その店の検索結果から開きます)</small></span></li>
             <li><span class="gn">2</span><span>店情報で<b>住所の行の ⌄ を開き</b>、中の<b>プラスコードをタップしてコピー</b><small>(下の例のような行です)</small></span></li>
@@ -399,9 +571,9 @@ function shopForm(shop, onSaved) {
           <p class="hint">貼り付けると自動で読み取ります。読み取りはこの端末内で行います(地名付きの短縮コードは、地名の文字だけを地図の検索サービスに送ります)。取り込んだあと、店名を入れて内容を確認し、保存してください。</p>
           <details class="gother"><summary>うまくいかないとき(短縮リンクなど)</summary>
             <p class="hint">共有で出る短いリンク(maps.app.goo.gl)には座標が入っていません。Safariのアドレス欄に貼って開き、展開されたURLをコピーし直して、上の欄に貼ってください。</p></details></div>
-        <label class="f" id="snlabel" for="sn" hidden>店名(取り込み後も直せます)</label>
+        <label class="f" id="snlabel" for="sn">店名(取り込み後も直せます)</label>
         <div class="inp"><input id="sn" type="text" placeholder="例: 居酒屋 まるきん 渋谷" autocomplete="off" aria-label="店名" enterkeyhint="search"><button class="mic" id="mic-sn" data-mic="sn" type="button" aria-label="音声入力" ${SR ? "" : "hidden"}>${ic("mic")}</button></div>
-        <div id="paneSearch">
+        <div id="paneSearch" hidden>
         <div class="row" style="margin-top:6px"><button class="btn main block" id="find" type="button">${ic("search")}地図から探す</button></div>
         <p class="hint">店名の文字だけが、地図の検索サービス(OpenStreetMap)に送られます。</p></div></div></li>
       <li id="s2"><span class="n">2</span><div class="body"><h4>候補を選ぶ、または地図をタップ</h4>
@@ -523,7 +695,8 @@ function shopForm(shop, onSaved) {
     gLast = key;
     const seq = ++gSeq;
     const fail = reason => { gLast = ""; msg.classList.add("err"); msg.textContent = GM_ERR[reason] || GM_ERR.invalid; $("#gres", ov).hidden = true; };
-    if (!key) { msg.textContent = ""; msg.classList.remove("err"); $("#gres", ov).hidden = true; return; }
+    if (!key) { if (!msg.classList.contains("guide")) { msg.textContent = ""; msg.classList.remove("err"); } $("#gres", ov).hidden = true; return; }   /* 貼り付け案内は、欄が空のうち残す */
+    msg.classList.remove("guide");
     const r = parseMapInput(raw);
     if (!r.ok) return fail(r.reason);
     let lat = r.lat, lng = r.lng, note = "";
@@ -567,12 +740,27 @@ function shopForm(shop, onSaved) {
     const q = $("#sn", ov).value.trim();
     e.currentTarget.href = q ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q) : "https://www.google.com/maps";
   };
+  /* クリップボードを読めなかったときの案内: 行き止まりにせず、欄にフォーカスして手動ペーストへ誘導する */
+  const pasteGuide = why => {
+    const msg = $("#urlmsg", ov);
+    msg.classList.remove("err"); msg.classList.add("guide");
+    msg.innerHTML = `<b>${why}</b><br>👇 下の点線の欄を<b>長押し</b>して、出てきた<b>「ペースト」</b>をタップしてください。貼り付けると自動で読み取ります。`;
+    gu.classList.remove("nudge"); void gu.offsetWidth; gu.classList.add("nudge");
+    gu.scrollIntoView({ block: "center", behavior: "smooth" });
+    gu.focus(); try { gu.select(); } catch (_) {}
+  };
   $("#gpaste", ov).onclick = async () => {
-    if (navigator.clipboard && navigator.clipboard.readText) {
-      try { gu.value = await navigator.clipboard.readText(); importMap(true); return; } catch (_) { /* 許可されなかった場合は手動貼り付けへ */ }
+    if (!(navigator.clipboard && navigator.clipboard.readText)) return pasteGuide("このブラウザでは、ボタンでの貼り付けが使えません。");
+    let timedOut = false, text = null;
+    try {
+      /* iPhoneでは「ペースト」の確認が出て止まることがあるため、待ちすぎずに案内へ切り替える */
+      text = await Promise.race([navigator.clipboard.readText(), new Promise((_, rej) => setTimeout(() => { timedOut = true; rej(new Error("timeout")); }, 5000))]);
+    } catch (_) {
+      pasteGuide(timedOut ? "貼り付けの許可が得られませんでした。" : "クリップボードを読み取れませんでした。");
+      return;
     }
-    gu.focus();
-    const msg = $("#urlmsg", ov); msg.classList.remove("err"); msg.textContent = "下の欄を長押しして「ペースト」を選んでください。";
+    if (!String(text || "").trim()) return pasteGuide("クリップボードが空でした。先にプラスコードをコピーしてください。");
+    gu.value = text; $("#urlmsg", ov).classList.remove("guide"); importMap(true);
   };
   $("#sn", ov).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); find(); } });
 
@@ -588,6 +776,7 @@ function shopForm(shop, onSaved) {
     draw();
   };
   draw(); wireMic(ov); stepRefresh();
+  setMode("gmap");   /* 初期表示は「Googleマップから追加」(新規でも編集でも) */
   const close = ov.remove.bind(ov); ov.remove = () => { map.remove(); if (mini) mini.remove(); close(); };
   $("#ok", ov).onclick = () => {
     const name = $("#sn", ov).value.trim();
@@ -604,12 +793,13 @@ function shopForm(shop, onSaved) {
   };
 }
 
+
 /* 写真をリサイズしてdataURL化 */
-function readPhoto(file) {
+function readPhoto(file, max = 720) {
   return new Promise((res, rej) => {
     const img = new Image(), url = URL.createObjectURL(file);
     img.onload = () => {
-      const max = 720, sc = Math.min(1, max / Math.max(img.width, img.height));
+      const sc = Math.min(1, max / Math.max(img.width, img.height));
       const c = document.createElement("canvas"); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg", 0.7));
@@ -618,20 +808,37 @@ function readPhoto(file) {
     img.src = url;
   });
 }
+/* 写真ボタン(カメラ撮影 / アルバムから選ぶ)。ラベル写真と名札写真で共通 */
+const pickerHtml = (id, has) => `<div class="pickrow"><input id="${id}-cam" type="file" accept="image/*" capture="environment" hidden><input id="${id}-alb" type="file" accept="image/*" hidden>
+  <button class="btn" type="button" data-pick="${id}-cam">${ic("camera")}${has ? "撮り直す" : "撮影する"}</button><button class="btn" type="button" data-pick="${id}-alb">${ic("image")}アルバムから</button></div>`;
+function wirePicker(root, id, max, onPhoto) {
+  root.querySelectorAll("[data-pick]").forEach(b => { if (b.dataset.pick.startsWith(id + "-")) b.onclick = () => $("#" + b.dataset.pick, root).click(); });
+  [id + "-cam", id + "-alb"].forEach(i => { const f = $("#" + i, root); if (f) f.onchange = async e => {
+    const file = e.target.files[0]; e.target.value = ""; if (!file) return;
+    try { onPhoto(await readPhoto(file, max)); } catch (_) { alert("写真を読み込めませんでした"); }
+  }; });
+}
+const REMAIN_PRESETS = [[null, "未設定"], [100, "満タン"], [75, "75%"], [50, "半分"], [25, "25%"], [10, "わずか"]];
 
 /* キープフォーム */
 function keepForm(keep) {
-  const k = keep || { id: uid(), shopId: db.shops.length === 1 ? db.shops[0].id : "", kind: "text", name: "", photo: "", date: fmt(today()), rule: null, memo: "", done: false };
-  const st = { kind: k.kind, photo: k.photo, mode: k.rule ? "rule" : "shop", rule: k.rule || { unit: "month", n: 3 } };
+  const k = keep || { id: uid(), shopId: db.shops.length === 1 ? db.shops[0].id : "", kind: "text", name: "", photo: "", date: fmt(today()), rule: null, memo: "", done: false, remain: 100, tagName: "", tagPhoto: "" };
+  const st = { kind: k.kind, photo: k.photo, mode: k.rule ? "rule" : "shop", rule: k.rule || { unit: "month", n: 3 }, remain: hasRemain(k) ? k.remain : null, tagPhoto: k.tagPhoto || "" };
   const ov = sheet(`<h2>${keep ? "キープを編集" : "キープを登録"}<button class="x" data-close type="button" aria-label="閉じる">✕</button></h2>
     <label class="f" for="ks">お店</label><select id="ks"></select>
     <label class="f">ボトルの名前</label>
     <div class="chips"><button type="button" class="chip" data-kind="text">文字で入力</button><button type="button" class="chip" data-kind="photo">ラベル写真</button></div>
     <div id="nameBox"></div>
+    <label class="f" for="kr">残量 <b class="rv" id="rv"></b></label>
+    <input id="kr" class="range" type="range" min="0" max="100" step="5" aria-label="残量(%)">
+    <div class="chips" id="rchips" style="margin-top:8px"></div>
+    <label class="f" for="kt">名札 <span class="opt">(任意)</span></label>
+    <div class="inp"><input id="kt" type="text" placeholder="名札に書かれた名前(例: 田中)" autocomplete="off">${micBtn("kt")}</div>
+    <div id="tagBox" style="margin-top:8px"></div>
     <label class="f" for="kd">キープした日</label><input id="kd" type="date">
     <label class="f">期限</label><div class="chips" id="chips"></div><div id="dayBox" style="margin-top:8px"></div>
     <div class="preview" id="pv"></div>
-    ${field("km", "メモ(任意)", "textarea", 'placeholder="例: 残り半分、名札は田中"')}
+    ${field("km", "メモ(任意)", "textarea", 'placeholder="例: 誕生日に入れた1本。ゆっくり楽しむ"')}
     <div class="row"><button class="btn main block" id="ok" type="button">保存する</button></div>
     ${keep ? `<div class="row"><button class="btn danger block" id="del" type="button">このキープを削除</button></div>` : ""}`);
   const drawShops = sel => {
@@ -639,32 +846,38 @@ function keepForm(keep) {
     $("#ks", ov).value = sel || "";
   };
   drawShops(k.shopId);
-  $("#kd", ov).value = k.date; $("#km", ov).value = k.memo;
+  $("#kd", ov).value = k.date; $("#km", ov).value = k.memo; $("#kt", ov).value = k.tagName || "";
   const curShopRule = () => (shopOf($("#ks", ov).value) || { rule: { unit: "month", n: 3 } }).rule;
   const effRule = () => st.mode === "shop" ? curShopRule() : st.rule;
   const preview = () => {
     const d = $("#kd", ov).value; if (!d) { $("#pv", ov).textContent = ""; return; }
     const exp = addRule(d, effRule()), n = daysLeft(exp);
-    $("#pv", ov).innerHTML = `期限: ${jp(exp)}<br>${n < 0 ? `期限切れ ${-n}日` : n === 0 ? "今日まで" : `あと ${n}日`}`;
+    $("#pv", ov).innerHTML = `期限: ${jp(exp)}<br>${dayText(n)}`;
   };
   const drawName = () => {
     ov.querySelectorAll("[data-kind]").forEach(b => b.classList.toggle("on", b.dataset.kind === st.kind));
     const prev = $("#kn", ov) ? $("#kn", ov).value : k.name;
     $("#nameBox", ov).innerHTML = st.kind === "text"
       ? `<div class="inp" style="margin-top:6px"><input id="kn" type="text" placeholder="例: 黒霧島" autocomplete="off">${micBtn("kn")}</div>`
-      : `<div style="margin-top:6px"><input id="kf" type="file" accept="image/*" capture="environment" style="display:none">
-          <button class="btn block" id="pick" type="button">${ic("camera")}${st.photo ? "写真を撮り直す" : "ラベルを撮影・選択"}</button>
-          ${st.photo ? `<img class="photo" src="${st.photo}" alt="ラベル">` : ""}
+      : `<div style="margin-top:6px">${pickerHtml("kp", !!st.photo)}
+          ${st.photo ? `<img class="photo" src="${esc(st.photo)}" alt="ラベル">` : ""}
           <div class="inp" style="margin-top:8px"><input id="kn" type="text" placeholder="ひとこと(任意)" autocomplete="off">${micBtn("kn")}</div></div>`;
     $("#kn", ov).value = prev || ""; wireMic($("#nameBox", ov));
-    if (st.kind === "photo") {
-      $("#pick", ov).onclick = () => $("#kf", ov).click();
-      $("#kf", ov).onchange = async e => {
-        const f = e.target.files[0]; if (!f) return;
-        try { const keepName = $("#kn", ov).value; st.photo = await readPhoto(f); k.name = keepName; drawName(); } catch (_) { alert("写真を読み込めませんでした"); }
-      };
-    }
+    if (st.kind === "photo") wirePicker($("#nameBox", ov), "kp", 720, p => { k.name = $("#kn", ov).value; st.photo = p; drawName(); });
   };
+  const drawTag = () => {
+    $("#tagBox", ov).innerHTML = pickerHtml("kg", !!st.tagPhoto) +
+      (st.tagPhoto ? `<img class="photo" src="${esc(st.tagPhoto)}" alt="名札の写真"><button class="btn" id="tagDel" type="button" style="margin-top:8px">${ic("trash")}名札写真を外す</button>` : `<p class="hint">名札の写真を撮っておくと、あとで見分けやすくなります。</p>`);
+    wirePicker($("#tagBox", ov), "kg", 600, p => { st.tagPhoto = p; drawTag(); });
+    const del = $("#tagDel", ov); if (del) del.onclick = () => { st.tagPhoto = ""; drawTag(); };
+  };
+  const drawRemain = () => {
+    $("#kr", ov).value = st.remain == null ? 100 : st.remain;
+    $("#rv", ov).textContent = st.remain == null ? "未設定" : `約${st.remain}%`;
+    $("#rchips", ov).innerHTML = REMAIN_PRESETS.map(([v, l]) => `<button type="button" class="chip${st.remain === v ? " on" : ""}" data-rv="${v === null ? "" : v}">${l}</button>`).join("");
+  };
+  $("#kr", ov).oninput = e => { st.remain = +e.target.value; drawRemain(); };
+  $("#rchips", ov).onclick = e => { const b = e.target.closest("[data-rv]"); if (!b) return; st.remain = b.dataset.rv === "" ? null : +b.dataset.rv; drawRemain(); };
   const drawRule = () => {
     $("#chips", ov).innerHTML = ruleChips(st, true, curShopRule());
     $("#dayBox", ov).innerHTML = st.mode === "rule" && st.rule.unit === "day"
@@ -684,14 +897,15 @@ function keepForm(keep) {
     if (e.target.value === "__new") { e.target.value = ""; shopForm(null, s => { drawShops(s.id); drawRule(); }); return; }
     drawRule();
   };
-  drawName(); drawRule(); wireMic(ov);
+  drawName(); drawTag(); drawRemain(); drawRule(); wireMic(ov);
   $("#ok", ov).onclick = () => {
     const shopId = $("#ks", ov).value, name = $("#kn", ov).value.trim();
     if (!shopId) { alert("お店を選んでください(なければ「新しいお店を登録」)"); return; }
     if (st.kind === "text" && !name) { alert("ボトルの名前を入れてください"); $("#kn", ov).focus(); return; }
     if (st.kind === "photo" && !st.photo) { alert("ラベルの写真を撮影・選択してください"); return; }
     if (!$("#kd", ov).value) { alert("キープした日を入れてください"); return; }
-    Object.assign(k, { shopId, kind: st.kind, name, photo: st.kind === "photo" ? st.photo : "", date: $("#kd", ov).value, rule: st.mode === "rule" ? st.rule : null, memo: $("#km", ov).value.trim() });
+    Object.assign(k, { shopId, kind: st.kind, name, photo: st.kind === "photo" ? st.photo : "", date: $("#kd", ov).value, rule: st.mode === "rule" ? st.rule : null, memo: $("#km", ov).value.trim(),
+      remain: st.remain, tagName: $("#kt", ov).value.trim(), tagPhoto: st.tagPhoto });
     if (keep) Object.assign(keep, k); else db.keeps.push(k);
     if (save()) { ov.remove(); render(); }
     else if (!keep) db.keeps.pop();
@@ -701,44 +915,18 @@ function keepForm(keep) {
   };
 }
 
-/* 詳細 */
-function detail(id) {
-  const k = db.keeps.find(x => x.id === id); if (!k) return;
-  const shop = shopOf(k.shopId), exp = expiryOf(k), n = daysLeft(exp);
-  const rl = k.rule ? `${ruleLabel(k.rule)}(このキープだけ)` : shop ? `${ruleLabel(shop.rule)}(店の設定)` : "";
-  const ov = sheet(`<h2>キープの詳細<button class="x" data-close type="button" aria-label="閉じる">✕</button></h2>
-    <div class="detail">
-    ${k.kind === "photo" && k.photo ? `<img class="photo" src="${k.photo}" alt="ラベル">` : ""}
-    <div class="big">${esc(k.name) || (k.kind === "photo" ? "(ラベル写真)" : "(名前なし)")}</div>
-    <dl><dt>お店</dt><dd>${esc(shop ? shop.name : "(店不明)")}</dd>
-    ${k.done ? `<dt>状態</dt><dd>飲み終えた(${k.doneAt ? jp(k.doneAt) : ""})</dd>` : `<dt>期限</dt><dd class="big">${jp(exp)}<br>${n < 0 ? `期限切れ ${-n}日` : n === 0 ? "今日まで" : `あと ${n}日`}</dd>`}
-    <dt>キープした日</dt><dd>${jp(k.date)}</dd><dt>期限のルール</dt><dd>${esc(rl)}</dd>
-    ${shop && shop.addr ? `<dt>住所</dt><dd>${esc(shop.addr)}</dd>` : ""}${shop && shop.tel ? `<dt>電話</dt><dd>${esc(shop.tel)}</dd>` : ""}
-    ${k.memo ? `<dt>メモ</dt><dd style="white-space:pre-wrap">${esc(k.memo)}</dd>` : ""}</dl></div>
-    ${hasPos(shop) ? `<div id="dmap" class="map" style="margin-top:12px" role="application" aria-label="お店の地図"></div>` : ""}
-    <div class="row">${shop ? shopLinks(shop) : ""}</div>
-    <div class="row">${k.done
-      ? `<button class="btn main block" id="undo" type="button">${ic("undo")}キープ中に戻す</button>`
-      : `<button class="btn main block" id="fin" type="button">${ic("check")}飲み終えた(履歴へ)</button>`}</div>
-    <div class="row"><button class="btn" id="ed" type="button">${ic("edit")}編集</button></div>`);
-  if (hasPos(shop)) {
-    const dm = makeMap($("#dmap", ov), [shop.lat, shop.lng], 16);
-    L.marker([shop.lat, shop.lng], { title: shop.name, icon: pinIcon(pinTone(shop.id)) }).addTo(dm).bindPopup(popupHtml(shop)).openPopup();
-    const close = ov.remove.bind(ov); ov.remove = () => { dm.remove(); close(); };
-    setTimeout(() => dm.invalidateSize(), 0);
-  }
-  const fin = $("#fin", ov), undo = $("#undo", ov);
-  if (fin) fin.onclick = () => { k.done = true; k.doneAt = fmt(today()); save(); ov.remove(); render(); };
-  if (undo) undo.onclick = () => { k.done = false; delete k.doneAt; save(); ov.remove(); render(); };
-  $("#ed", ov).onclick = () => { ov.remove(); keepForm(k); };
-}
-
 /* ---------- イベント ---------- */
-document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); window.scrollTo(0, 0); });
-$("#fab").onclick = () => keepForm(null);
+$("#nav").innerHTML = TABS.map(t => `<button data-tab="${t.id}" type="button">${ic(t.icon, "tic")}<span>${t.label}</span></button>`).join("");
+$("#nav").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) go(b.dataset.tab); });
+topEl.addEventListener("click", e => {
+  if (e.target.closest("#tBack")) return go("bottles");
+  if (e.target.closest("#addKeep")) return keepForm(null);
+});
 view.addEventListener("click", e => {
-  const card = e.target.closest(".card"); if (card) return detail(card.dataset.id);
-  const fs = e.target.closest("[data-focus-shop]"); if (fs) return focusShop(fs.dataset.focusShop);
+  const go_ = e.target.closest("[data-go]"); if (go_) return go(go_.dataset.go, { filter: go_.dataset.filter });
+  const fc = e.target.closest(".fchip"); if (fc) { filter = fc.dataset.filter; return render(); }
+  const card = e.target.closest(".brow, .rec"); if (card) return go("bottles", { detail: card.dataset.id });
+  const fs = e.target.closest("[data-focus-shop]"); if (fs) { pendingFocus = fs.dataset.focusShop; return go("map"); }
   const es = e.target.closest("[data-edit-shop]"); if (es) return shopForm(shopOf(es.dataset.editShop));
   const th = e.target.closest("[data-theme-opt]");
   if (th) {
@@ -746,13 +934,14 @@ view.addEventListener("click", e => {
     document.querySelectorAll("[data-theme-opt]").forEach(b => { const on = b === th; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); });
     return;
   }
-  if (e.target.id === "addShop") return shopForm(null);
-  if (e.target.id === "exp") {
+  if (e.target.closest("#newKeep")) return keepForm(null);
+  if (e.target.closest("#addShop")) return shopForm(null);
+  if (e.target.closest("#exp")) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([JSON.stringify(db)], { type: "application/json" }));
     a.download = `bottle-keep-backup-${fmt(today())}.json`; a.click();
   }
-  if (e.target.id === "imp") {
+  if (e.target.closest("#imp")) {
     const f = document.createElement("input"); f.type = "file"; f.accept = "application/json,.json";
     f.onchange = async () => {
       try {
