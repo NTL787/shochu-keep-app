@@ -214,7 +214,11 @@ function sheet(html) {
   ov.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
   ov.addEventListener("click", e => { if (e.target === ov) ov.remove(); });
   ov.querySelectorAll("[data-close]").forEach(b => b.onclick = () => ov.remove());
+  document.documentElement.classList.add("locked");
+  const origRemove = ov.remove.bind(ov);
+  ov.remove = () => { document.documentElement.classList.remove("locked"); origRemove(); };
   document.body.appendChild(ov);
+  ov.querySelector(".sheet").scrollTop = 0;
   return ov;
 }
 
