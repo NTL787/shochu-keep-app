@@ -41,9 +41,9 @@ button{font:inherit;color:inherit}
 
 /* ヘッダー: ホームは実写画像を水彩のように淡くして右側に敷く。それ以外の画面は題名つきの細いバー */
 .top{position:sticky;top:0;z-index:5;overflow:hidden;background:var(--paper);border-bottom:1px solid var(--line);box-shadow:0 2px 8px var(--shadow-top)}
-.top.home{height:calc(122px + env(safe-area-inset-top))}
-.topnote{margin:7px 0 0 36px;font-size:.74rem;line-height:1.5;font-weight:700;color:var(--c-soon);max-width:340px}
-.hero{position:absolute;right:0;top:0;width:68%;height:100%;object-fit:cover;object-position:85% 55%;opacity:.55;filter:saturate(.6) sepia(.25) contrast(.95);
+.top.home{height:calc(134px + env(safe-area-inset-top))}
+.topnote{margin:7px 0 0 36px;font-size:.74rem;line-height:1.5;font-weight:700;color:var(--c-soon);max-width:200px}
+.hero{position:absolute;right:0;top:0;width:50%;height:100%;object-fit:cover;object-position:85% 55%;opacity:.55;filter:saturate(.6) sepia(.25) contrast(.95);
   -webkit-mask-image:linear-gradient(to right,transparent,#000 70%);mask-image:linear-gradient(to right,transparent,#000 70%)}
 .toptxt{position:absolute;left:0;right:0;top:calc(14px + env(safe-area-inset-top));padding:0 16px;max-width:640px;margin:0 auto}
 .brand{display:flex;align-items:center;gap:10px;color:var(--sage-d)}
