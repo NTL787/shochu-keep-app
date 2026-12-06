@@ -362,11 +362,11 @@ const MIC_ERR = {
   "audio-capture": "マイクが使えませんでした。他のアプリがマイクを使っていないか確認してください。"
 };
 const micBtn = id => SR ? `<button class="mic" type="button" data-mic="${id}" aria-label="音声入力を開始" aria-pressed="false">${ic("mic")}</button>` : "";
-let activeMic = null;   /* 今録音中のもの { btn, stop }。同時に録音するのは1つだけ */
-function stopAllMics() { if (activeMic) activeMic.stop(); }
+let activeMic = null;   /* 今録音中のもの { btn, stop, kill }。同時に録音するのは1つだけ */
+function stopAllMics() { if (activeMic) (activeMic.kill || activeMic.stop)(); }
 function wireMic(root) {
   root.querySelectorAll("[data-mic]").forEach(b => b.onclick = () => {
-    if (activeMic && activeMic.btn === b) { activeMic.stop(); return; }   /* 録音中に再タップ = 終了 */
+    if (activeMic && activeMic.btn === b) { activeMic.kill(); return; }   /* 録音中に再タップ = その場で終了(マイクを即解放) */
     stopAllMics();
     startMic(b, root.querySelector("#" + b.dataset.mic));
   });
@@ -396,6 +396,11 @@ function startMic(b, el) {
     try { r.stop(); } catch (_) {}
     hard = setTimeout(() => { try { r.abort(); } catch (_) {} finish(note); }, 1500);   /* onend が来なくても必ず戻す */
   };
+  const kill = () => {   /* 手動停止・シートを閉じたとき用：結果を待たず、その場でマイクを解放する */
+    if (finished) return;
+    try { r.abort(); } catch (_) {}
+    finish(note);
+  };
   const showCount = () => { bar.innerHTML = `<span class="micdot"></span><b>聞き取り中…</b> <span class="micgo">もう一度マイクをタップで終了</span><span class="miccount">あと${left}秒</span>`; };
   const startTick = () => {
     if (tick) return;
@@ -413,7 +418,7 @@ function startMic(b, el) {
   r.onend = () => finish(note || (heard || stopping ? "" : MIC_ERR["no-speech"]), !note && !heard && !stopping);
   b.classList.add("rec"); b.setAttribute("aria-pressed", "true"); b.setAttribute("aria-label", "音声入力を終了"); b.innerHTML = ic("stop");
   el.classList.add("listening"); showCount();
-  activeMic = { btn: b, stop };
+  activeMic = { btn: b, stop, kill };
   guard = setTimeout(() => { note = "時間がかかったため終了しました。"; stop(); }, (MIC_MAX + 15) * 1000);   /* 開始できないまま居座る場合の保険 */
   try { r.start(); } catch (_) { finish("音声入力を開始できませんでした。少し待ってからもう一度タップしてください。", true); }
 }
