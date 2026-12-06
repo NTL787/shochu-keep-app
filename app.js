@@ -196,7 +196,9 @@ function renderHome() {
   db.keeps.forEach(k => { if (k.date) ev.push({ k, date: k.date, kind: "keep" }); if (k.done && k.doneAt) ev.push({ k, date: k.doneAt, kind: "done" }); });
   ev.sort((a, b) => b.date.localeCompare(a.date) || (a.kind === "done" ? -1 : 1));
   const md = s => { const d = parse(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
-  view.innerHTML = `<section class="greet"><h2>おかえりなさい</h2><p>ボトルの様子をチェックしましょう</p></section>
+  view.innerHTML = `${CATCH}
+    <button class="btn main block newbtn" id="newKeep" type="button">${ic("plus")}新規登録</button>
+    <section class="greet"><h2>おかえりなさい</h2><p>ボトルの様子をチェックしましょう</p></section>
     <div class="stats">
       <button class="stat" data-go="bottles" data-filter="all" type="button">${ic("bottle")}<small>キープ中</small><b>${items.length}<span>本</span></b></button>
       <button class="stat warnc" data-go="bottles" data-filter="near" type="button">${ic("alert")}<small>期限間近</small><b>${near}<span>本</span></b></button>
@@ -206,8 +208,7 @@ function renderHome() {
     ${items.length ? `<h3 class="sech">まもなく期限のボトル</h3><div class="blist">${items.slice(0, 3).map(i => bottleRow(i.k, true)).join("")}</div>` : ""}
     ${ev.length ? `<div class="sechrow"><h3 class="sech">最近の記録</h3><button class="link" data-go="bottles" data-filter="all" type="button">すべて見る</button></div>
       <div class="blist">${ev.slice(0, 4).map(e => `<button class="rec" data-id="${e.k.id}" type="button"><span class="rdot ${e.kind}"></span><span class="rbody"><b class="rname">${bottleName(e.k)}</b><span class="rshop">${shopName(e.k)} ・ ${e.kind === "done" ? "飲みきりました" : "キープしました"}</span></span><span class="rdate">${md(e.date)}</span></button>`).join("")}</div>` : ""}
-    ${CATCH}
-    <button class="btn main block newbtn" id="newKeep" type="button">${ic("plus")}新規登録</button>`;
+    `;
 }
 
 /* ボトル一覧 */
@@ -552,27 +553,20 @@ function shopForm(shop, onSaved) {
   let pos = hasPos(s) ? { lat: s.lat, lng: s.lng } : null;
   let addrAuto = !s.addr;   /* 住所欄が自動入力のままなら、ピン移動で更新してよい */
   const ov = sheet(`<h2>${shop ? "お店を編集" : "お店を登録"}<button class="x" data-close type="button" aria-label="閉じる">✕</button></h2>
-    <p class="hint">${shop ? "内容を直して「保存する」を押してください。" : "登録は4ステップ。<b>Googleマップのプラスコードを貼る</b>のがいちばん確実です。"}</p>
+    <p class="hint">${shop ? "内容を直して「保存する」を押してください。" : "Googleマップのプラスコードを貼るのが確実です。"}</p>
     <div class="seg" role="tablist" aria-label="お店の探し方"><button type="button" class="on" role="tab" aria-selected="true" data-mode="gmap">Googleマップから追加</button><button type="button" role="tab" aria-selected="false" data-mode="search">店名で検索(補助)</button></div>
     <ol class="steps">
       <li id="s1"><span class="n">1</span><div class="body"><h4 id="s1h">Googleマップから位置を取り込む</h4>
-        <div id="paneUrl">
-          <ol class="gsteps">
-            <li><span class="gn">1</span><span>下のボタンから<b>Googleマップで店を開く</b><small>(店名を入れておくと、その店の検索結果から開きます)</small></span></li>
-            <li><span class="gn">2</span><span>店情報で<b>住所の行の ⌄ を開き</b>、中の<b>プラスコードをタップしてコピー</b><small>(下の例のような行です)</small></span></li>
-            <li><span class="gn">3</span><span>下の欄に<b>貼り付け</b></span></li>
-          </ol>
-          <div class="gmock" aria-hidden="true"><span class="gmock-lb">Googleマップで探す行はこれ:</span><div class="gmock-row">${ic("pin", "ic sm")}<span class="gmock-code">MP43+V5</span><span class="gmock-loc">渋谷区、東京都</span><span class="gmock-cp">タップでコピー</span></div></div>
-          <a class="btn main block gopen" id="gopen" href="https://www.google.com/maps" target="_blank" rel="noopener">${ic("pin")}Googleマップで店を開く</a>
-          <button class="btn main block gpaste" id="gpaste" type="button">${ic("paste")}コピーしたものを貼り付け</button>
-          <textarea id="gu" class="gbox" rows="2" placeholder="ここに貼り付け(プラスコード / GoogleマップのURL / 緯度, 経度)" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="プラスコード、GoogleマップのURL、または緯度経度"></textarea>
+        <div id="paneUrl"><a class="btn main block gopen" id="gopen" href="https://www.google.com/maps" target="_blank" rel="noopener">${ic("pin")}Googleマップで店を開く</a></div>
+        <label class="f" id="snlabel" for="sn">店名(入れておくと、その店の検索結果から開きます)</label>
+        <div class="inp"><input id="sn" type="text" placeholder="例: 居酒屋 まるきん 渋谷" autocomplete="off" aria-label="店名" enterkeyhint="search"><button class="mic" id="mic-sn" data-mic="sn" type="button" aria-label="音声入力" ${SR ? "" : "hidden"}>${ic("mic")}</button></div>
+        <div id="paneUrl2">
+          <div class="gguide"><p><b>住所の行の ⌄ を開き</b>、プラスコードをタップしてコピー → 下の欄にペースト</p>
+            <div class="gmock-row" aria-hidden="true">${ic("pin", "ic sm")}<span class="gmock-code">MP43+V5</span><span class="gmock-loc">渋谷区、東京都</span></div></div>
+          <textarea id="gu" class="gbox" rows="2" placeholder="ここをタップしてペースト" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="プラスコード、GoogleマップのURL、または緯度経度をペースト"></textarea>
           <div id="urlmsg" class="back urlmsg" role="status"></div>
           <div id="gres" class="gres" hidden><div id="gmini" class="map mini"></div><div id="gaddr" class="gaddr"></div></div>
-          <p class="hint">貼り付けると自動で読み取ります。読み取りはこの端末内で行います(地名付きの短縮コードは、地名の文字だけを地図の検索サービスに送ります)。取り込んだあと、店名を入れて内容を確認し、保存してください。</p>
-          <details class="gother"><summary>うまくいかないとき(短縮リンクなど)</summary>
-            <p class="hint">共有で出る短いリンク(maps.app.goo.gl)には座標が入っていません。Safariのアドレス欄に貼って開き、展開されたURLをコピーし直して、上の欄に貼ってください。</p></details></div>
-        <label class="f" id="snlabel" for="sn">店名(取り込み後も直せます)</label>
-        <div class="inp"><input id="sn" type="text" placeholder="例: 居酒屋 まるきん 渋谷" autocomplete="off" aria-label="店名" enterkeyhint="search"><button class="mic" id="mic-sn" data-mic="sn" type="button" aria-label="音声入力" ${SR ? "" : "hidden"}>${ic("mic")}</button></div>
+          <p class="hint">短縮リンク(maps.app.goo.gl)は座標がなく読めません。プラスコードをお使いください。</p></div>
         <div id="paneSearch" hidden>
         <div class="row" style="margin-top:6px"><button class="btn main block" id="find" type="button">${ic("search")}地図から探す</button></div>
         <p class="hint">店名の文字だけが、地図の検索サービス(OpenStreetMap)に送られます。</p></div></div></li>
@@ -665,7 +659,7 @@ function shopForm(shop, onSaved) {
   const setMode = mode => {
     const g = mode === "gmap";
     ov.querySelectorAll(".seg [data-mode]").forEach(b => { const on = b.dataset.mode === mode; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
-    $("#paneUrl", ov).hidden = !g; $("#paneSearch", ov).hidden = g; $("#snlabel", ov).hidden = !g;
+    $("#paneUrl", ov).hidden = !g; $("#paneUrl2", ov).hidden = !g; $("#paneSearch", ov).hidden = g; $("#snlabel", ov).hidden = !g;
     $("#s1h", ov).textContent = g ? "Googleマップから位置を取り込む" : "店名を入れて探す";
     if (g && mini) mini.invalidateSize();
   };
@@ -695,8 +689,7 @@ function shopForm(shop, onSaved) {
     gLast = key;
     const seq = ++gSeq;
     const fail = reason => { gLast = ""; msg.classList.add("err"); msg.textContent = GM_ERR[reason] || GM_ERR.invalid; $("#gres", ov).hidden = true; };
-    if (!key) { if (!msg.classList.contains("guide")) { msg.textContent = ""; msg.classList.remove("err"); } $("#gres", ov).hidden = true; return; }   /* 貼り付け案内は、欄が空のうち残す */
-    msg.classList.remove("guide");
+    if (!key) { msg.textContent = ""; msg.classList.remove("err"); $("#gres", ov).hidden = true; return; }
     const r = parseMapInput(raw);
     if (!r.ok) return fail(r.reason);
     let lat = r.lat, lng = r.lng, note = "";
@@ -721,7 +714,7 @@ function shopForm(shop, onSaved) {
     if (r.name) $("#sn", ov).value = r.name;
     candLayer.clearLayers(); s.placeId = ""; setPin(lat, lng, true); showMini(lat, lng);
     const kind = r.type === "plus" ? "プラスコード" : r.type === "url" ? "URL" : "緯度経度";
-    msg.textContent = `${kind}から位置を取り込みました。` + (r.name ? "" : "店名はコードに含まれないため、店名を入力してください。") + note + "内容を確認して、下の「保存する」を押してください。";
+    msg.textContent = `${kind}から取り込みました。` + (r.name ? "" : "店名を入れてください。") + note;
     $("#gaddr", ov).textContent = "住所を調べています…";
     const a2 = await lookup(lat, lng, true);
     if (seq !== gSeq || !ov.isConnected) return;
@@ -739,28 +732,6 @@ function shopForm(shop, onSaved) {
   $("#gopen", ov).onclick = e => {
     const q = $("#sn", ov).value.trim();
     e.currentTarget.href = q ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q) : "https://www.google.com/maps";
-  };
-  /* クリップボードを読めなかったときの案内: 行き止まりにせず、欄にフォーカスして手動ペーストへ誘導する */
-  const pasteGuide = why => {
-    const msg = $("#urlmsg", ov);
-    msg.classList.remove("err"); msg.classList.add("guide");
-    msg.innerHTML = `<b>${why}</b><br>👇 下の点線の欄を<b>長押し</b>して、出てきた<b>「ペースト」</b>をタップしてください。貼り付けると自動で読み取ります。`;
-    gu.classList.remove("nudge"); void gu.offsetWidth; gu.classList.add("nudge");
-    gu.scrollIntoView({ block: "center", behavior: "smooth" });
-    gu.focus(); try { gu.select(); } catch (_) {}
-  };
-  $("#gpaste", ov).onclick = async () => {
-    if (!(navigator.clipboard && navigator.clipboard.readText)) return pasteGuide("このブラウザでは、ボタンでの貼り付けが使えません。");
-    let timedOut = false, text = null;
-    try {
-      /* iPhoneでは「ペースト」の確認が出て止まることがあるため、待ちすぎずに案内へ切り替える */
-      text = await Promise.race([navigator.clipboard.readText(), new Promise((_, rej) => setTimeout(() => { timedOut = true; rej(new Error("timeout")); }, 5000))]);
-    } catch (_) {
-      pasteGuide(timedOut ? "貼り付けの許可が得られませんでした。" : "クリップボードを読み取れませんでした。");
-      return;
-    }
-    if (!String(text || "").trim()) return pasteGuide("クリップボードが空でした。先にプラスコードをコピーしてください。");
-    gu.value = text; $("#urlmsg", ov).classList.remove("guide"); importMap(true);
   };
   $("#sn", ov).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); find(); } });
 

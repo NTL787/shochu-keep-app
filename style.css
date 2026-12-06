@@ -96,8 +96,8 @@ body{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
 .sech{margin:16px 2px 8px;font-size:1.05rem;font-family:var(--serif)}
 .sechrow{display:flex;justify-content:space-between;align-items:baseline}
 .link{border:0;background:none;color:var(--sage-d);font-weight:700;font-size:.9rem;padding:6px 4px}
-.newbtn{margin-top:6px;min-height:54px;font-size:1.1rem;box-shadow:0 4px 12px var(--fab-shadow)}
-.catch{margin-top:16px}
+.newbtn{margin:0 0 14px;min-height:54px;font-size:1.1rem;box-shadow:0 4px 12px var(--fab-shadow)}
+.catch{margin-top:4px}
 
 /* ボトルの行 */
 .blist{display:flex;flex-direction:column;gap:8px}
@@ -243,6 +243,10 @@ label.f:empty{display:none}
 a.btn.gopen{min-height:56px;font-size:1.1rem;margin-bottom:8px;box-shadow:var(--shadow);display:flex;align-items:center;justify-content:center;text-decoration:none}
 .gmock{margin:0 0 10px}
 .gmock-lb{display:block;font-size:.85rem;color:var(--sub);margin:0 0 4px 2px}
+.gguide{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0}
+.gguide p{margin:0 0 6px;font-size:.9rem;line-height:1.45;color:var(--ink)}
+.gguide p b{color:var(--sage-d)}
+.gguide .gmock-row{padding:6px 10px;flex-wrap:wrap;gap:2px 8px;font-size:.92rem}
 .gmock-row{display:flex;align-items:center;gap:8px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px 14px;color:var(--ink)}
 .gmock-code{font-weight:700;letter-spacing:.04em}
 .gmock-loc{color:var(--sub)}
