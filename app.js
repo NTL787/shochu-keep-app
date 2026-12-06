@@ -384,8 +384,7 @@ function shopForm(shop, onSaved) {
           <div id="gres" class="gres" hidden><div id="gmini" class="map mini"></div><div id="gaddr" class="gaddr"></div></div>
           <p class="hint">貼り付けると自動で読み取ります。読み取りはこの端末内で行います(地名付きの短縮コードは、地名の文字だけを地図の検索サービスに送ります)。取り込んだあと、店名を入れて内容を確認し、保存してください。</p>
           <details class="gother"><summary>うまくいかないとき(短縮リンクなど)</summary>
-            <p class="hint">共有で出る短いリンク(maps.app.goo.gl)には座標が入っていません。Safariのアドレス欄に貼って開き、展開されたURLをコピーし直して、上の欄に貼ってください。</p>
-            <p class="hint"><a href="https://www.google.com/maps" target="_blank" rel="noopener">Googleマップを開く</a></p></details></div>
+            <p class="hint">共有で出る短いリンク(maps.app.goo.gl)には座標が入っていません。Safariのアドレス欄に貼って開き、展開されたURLをコピーし直して、上の欄に貼ってください。</p></details></div>
         <label class="f" id="snlabel" for="sn" hidden>店名(取り込み後も直せます)</label>
         <div class="inp"><input id="sn" type="text" placeholder="例: 居酒屋 まるきん 渋谷" autocomplete="off" aria-label="店名" enterkeyhint="search"><button class="mic" id="mic-sn" data-mic="sn" type="button" aria-label="音声入力" ${SR ? "" : "hidden"}>${ic("mic")}</button></div>
         <div id="paneSearch">
