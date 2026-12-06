@@ -373,10 +373,11 @@ function shopForm(shop, onSaved) {
       <li id="s1"><span class="n">1</span><div class="body"><h4 id="s1h">店名を入れて探す</h4>
         <div id="paneUrl" hidden>
           <ol class="gsteps">
-            <li><span class="gn">1</span><span>Googleマップアプリで<b>店を開く</b></span></li>
+            <li><span class="gn">1</span><span>下のボタンから<b>Googleマップで店を開く</b><small>(店名を入れておくと、その店の検索結果から開きます)</small></span></li>
             <li><span class="gn">2</span><span>店情報の<b>プラスコードをタップしてコピー</b><small>(例: MP43+V5 渋谷区、東京都)</small></span></li>
             <li><span class="gn">3</span><span>下の欄に<b>貼り付け</b></span></li>
           </ol>
+          <a class="btn main block gopen" id="gopen" href="https://www.google.com/maps" target="_blank" rel="noopener">${ic("pin")}Googleマップで店を開く</a>
           <button class="btn main block gpaste" id="gpaste" type="button">${ic("paste")}コピーしたものを貼り付け</button>
           <textarea id="gu" class="gbox" rows="2" placeholder="ここに貼り付け(プラスコード / GoogleマップのURL / 緯度, 経度)" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="プラスコード、GoogleマップのURL、または緯度経度"></textarea>
           <div id="urlmsg" class="back urlmsg" role="status"></div>
@@ -549,6 +550,10 @@ function shopForm(shop, onSaved) {
   gu.addEventListener("change", () => importMap());
   gu.addEventListener("blur", () => importMap());
   gu.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); importMap(true); } });
+  $("#gopen", ov).onclick = e => {
+    const q = $("#sn", ov).value.trim();
+    e.currentTarget.href = q ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q) : "https://www.google.com/maps";
+  };
   $("#gpaste", ov).onclick = async () => {
     if (navigator.clipboard && navigator.clipboard.readText) {
       try { gu.value = await navigator.clipboard.readText(); importMap(true); return; } catch (_) { /* 許可されなかった場合は手動貼り付けへ */ }
