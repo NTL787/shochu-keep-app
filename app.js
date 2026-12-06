@@ -349,11 +349,11 @@ function sheet(html) {
 
 
 /* ---------- 音声入力 ----------
-   開始: マイクボタンをタップ → ボタンが赤く脈打つ停止アイコンに変わり、欄の下に「聞き取り中…タップで終了」バーと残り秒数が出る。
-   終了: 同じボタンをもう一度タップ / 無音で自動終了 / 上限(MIC_MAX秒)で自動終了 / 画面を閉じる・隠す。
+   開始: マイクボタンをタップ → ボタンが赤く脈打つ停止アイコンに変わり、欄の下に停止方法つきのバーと経過秒数が出る。
+   聞き取りは継続: 認識が自然終了(onend/no-speech)しても、入力済みの内容を引き継いで自動で再開する。時間による自動停止はない。
+   終了: 同じボタンをもう一度タップ(即abort) / フォームを閉じる / 画面を隠す。ただしエラー時(不許可・通信など)は理由を出して終了。
    中間結果はその場で入力欄に表示する。終了・エラー時は finish() で必ず表示を元に戻す。 */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const MIC_MAX = 15;
 const MIC_ERR = {
   "not-allowed": "マイクの使用が許可されていません。Safariの設定でマイクを許可するか、Safariで開き直してください。",
   "service-not-allowed": "音声認識が使えません。iPhoneの「設定 > 一般 > キーボード > 音声入力」がオフの可能性があります。オンにしてから試してください。",
@@ -376,52 +376,60 @@ function startMic(b, el) {
   const inp = b.closest(".inp") || b.parentElement;
   const prev = inp.nextElementSibling; if (prev && prev.classList.contains("micbar")) prev.remove();
   const bar = document.createElement("div"); bar.className = "micbar"; bar.setAttribute("role", "status"); inp.after(bar);
-  const base = el.value;
-  let left = MIC_MAX, finished = false, stopping = false, heard = false, note = "", tick = 0, guard = 0, hard = 0;
+  let base = el.value;   /* 再開のたびに入力済みの内容へ更新し、続きとして入力する */
+  let elapsed = 0, finished = false, tick = 0, watch = 0, cur = null, segAt = 0, fails = 0, started = false;
   const idle = () => {   /* ボタンと欄を録音前の見た目へ戻す(何度呼んでも安全) */
     b.classList.remove("rec"); b.setAttribute("aria-pressed", "false"); b.setAttribute("aria-label", "音声入力を開始"); b.innerHTML = ic("mic");
     el.classList.remove("listening");
   };
   const finish = (msg, isErr) => {
     if (finished) return; finished = true;
-    try { r.abort(); } catch (_) {}   /* どの終わり方でも最後に必ず abort してマイクを解放する(iOS Safari は自然終了だけだとマークが残ることがある) */
-    clearInterval(tick); clearTimeout(guard); clearTimeout(hard);
+    const r = cur; cur = null;
+    if (r) { try { r.abort(); } catch (_) {} }   /* どの終わり方でも最後に必ず abort してマイクを解放する */
+    clearInterval(tick); clearTimeout(watch);
     if (activeMic && activeMic.btn === b) activeMic = null;
     idle();
     if (msg) { bar.className = "micbar " + (isErr ? "err" : "info"); bar.textContent = msg; setTimeout(() => bar.remove(), isErr ? 9000 : 4000); }
     else bar.remove();
   };
-  const stop = () => {
-    if (finished || stopping) return; stopping = true;
-    idle(); bar.className = "micbar info"; bar.textContent = "文字にしています…";
-    try { r.stop(); } catch (_) {}
-    hard = setTimeout(() => { try { r.abort(); } catch (_) {} finish(note); }, 1500);   /* onend が来なくても必ず戻す */
-  };
-  const kill = () => {   /* 手動停止・シートを閉じたとき用：結果を待たず、その場でマイクを解放する */
+  const kill = () => finish("");   /* ユーザーの明示操作(再タップ・フォームを閉じる・画面を隠す)：その場でabortして終了 */
+  const showCount = () => { bar.className = "micbar"; bar.innerHTML = `<span class="micdot"></span><b>聞き取り中…</b> <span class="micgo">終わるときはマイクボタンをタップ</span><span class="miccount">${elapsed}秒</span>`; };
+  const begin = () => {
     if (finished) return;
-    try { r.abort(); } catch (_) {}
-    finish(note);
+    const r = new SR(); cur = r; r.lang = "ja-JP"; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
+    segAt = Date.now(); started = false;
+    const ok = () => { if (cur !== r) return; started = true; clearTimeout(watch); };
+    r.onstart = ok; r.onaudiostart = ok;
+    r.onresult = e => {   /* この区間の確定+途中の結果を、それまでの文字の後ろにその場で反映 */
+      if (cur !== r) return;
+      ok(); fails = 0;
+      let t = "";
+      for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
+      el.value = base && t ? base + " " + t : base || t;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    r.onerror = e => {
+      if (cur !== r) return;
+      if (e.error === "no-speech" || e.error === "aborted") return;   /* 自然終了扱い。onendで再開する */
+      finish(MIC_ERR[e.error] || ("音声認識ができませんでした(" + e.error + ")。Safariで開き直すと動くことがあります。"), true);
+    };
+    r.onend = () => {
+      if (cur !== r || finished) return;
+      if (Date.now() - segAt >= 1500) fails = 0; else fails++;   /* 短時間の再開失敗が続いたら無限ループにしない */
+      if (fails >= 4) { finish("音声入力が続けられませんでした。少し待ってからもう一度タップしてください。", true); return; }
+      base = el.value;   /* 入力済みの内容を引き継いで再開 */
+      cur = null;
+      setTimeout(() => { if (!finished) begin(); }, fails ? 300 : 0);
+    };
+    clearTimeout(watch);
+    watch = setTimeout(() => { if (cur === r && !started) finish("音声入力を開始できませんでした。少し待ってからもう一度タップしてください。", true); }, 8000);   /* 開始できないまま居座る場合の保険 */
+    try { r.start(); } catch (_) { if (cur === r) finish("音声入力を開始できませんでした。少し待ってからもう一度タップしてください。", true); }
   };
-  const showCount = () => { bar.innerHTML = `<span class="micdot"></span><b>聞き取り中…</b> <span class="micgo">もう一度マイクをタップで終了</span><span class="miccount">あと${left}秒</span>`; };
-  const startTick = () => {
-    if (tick) return;
-    tick = setInterval(() => { left--; if (left <= 0) { note = `${MIC_MAX}秒たったので自動で終了しました。`; stop(); } else if (!stopping) showCount(); }, 1000);
-  };
-  const r = new SR(); r.lang = "ja-JP"; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
-  r.onstart = startTick; r.onaudiostart = startTick;
-  r.onresult = e => {   /* 確定済み+途中の結果を、録音開始前の文字の後ろにその場で反映 */
-    let t = ""; heard = true;
-    for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
-    el.value = base && t ? base + " " + t : base || t;
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-  };
-  r.onerror = e => { if (e.error === "aborted") finish(note); else finish(MIC_ERR[e.error] || ("音声認識ができませんでした(" + e.error + ")。Safariで開き直すと動くことがあります。"), true); };
-  r.onend = () => finish(note || (heard || stopping ? "" : MIC_ERR["no-speech"]), !note && !heard && !stopping);
   b.classList.add("rec"); b.setAttribute("aria-pressed", "true"); b.setAttribute("aria-label", "音声入力を終了"); b.innerHTML = ic("stop");
   el.classList.add("listening"); showCount();
-  activeMic = { btn: b, stop, kill };
-  guard = setTimeout(() => { note = "時間がかかったため終了しました。"; stop(); }, (MIC_MAX + 15) * 1000);   /* 開始できないまま居座る場合の保険 */
-  try { r.start(); } catch (_) { finish("音声入力を開始できませんでした。少し待ってからもう一度タップしてください。", true); }
+  tick = setInterval(() => { elapsed++; if (!finished) showCount(); }, 1000);
+  activeMic = { btn: b, stop: kill, kill };
+  begin();
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopAllMics(); });
 const field = (id, label, tag, extra = "") =>
