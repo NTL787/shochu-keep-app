@@ -57,8 +57,7 @@ function render() {
 
 const BCOL = { ok: "#2f6b4f", warn: "#c58a1b", soon: "#d9661e", bad: "#b3261e", gray: "#6b7280" };
 const bottleSvg = (col, cls = "bico") => `<svg class="${cls}" viewBox="0 0 34 52" aria-hidden="true"><rect x="12.5" y="1" width="9" height="4" rx="1.5" fill="#e9d9a6"/><rect x="13.5" y="5" width="7" height="14" fill="${col}"/><path d="M13.5 17C6 21 4 25 4 31v16a4 4 0 0 0 4 4h18a4 4 0 0 0 4-4V31c0-6-2-10-9.500-14z" fill="${col}"/><rect x="4" y="30" width="26" height="14" fill="#f6efdc"/><rect x="12" y="33" width="10" height="8" fill="${col}" opacity=".85"/><path d="M8 24v22" stroke="#fff" stroke-width="2" opacity=".3" stroke-linecap="round"/></svg>`;
-const emptyArt = (col) => `<svg viewBox="0 0 150 110" aria-hidden="true"><rect x="8" y="88" width="134" height="10" rx="3" fill="#8a5a33"/><rect x="8" y="88" width="134" height="3" fill="#b98350"/><ellipse cx="75" cy="86" rx="52" ry="5" fill="#0002"/><g transform="translate(36 28) scale(1.2)">${bottleInner("#2f6b4f")}</g><g transform="translate(74 18) scale(1.5)">${bottleInner(col)}</g><g transform="translate(112 32) scale(1.1)">${bottleInner("#274b86")}</g></svg>`;
-function bottleInner(col) { return bottleSvg(col).replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, ""); }
+const emptyArt = () => `<img class="emptyimg" src="images/empty-glass-bottle-tag.jpg" alt="空のグラスと名札">`;
 function bottleHtml(k, cls) {
   return k.kind === "photo" && k.photo
     ? `<img class="thumb" src="${k.photo}" alt="ボトルのラベル写真">${esc(k.name) || "(ラベル写真)"}`
@@ -73,7 +72,7 @@ function renderList() {
     ? `キープ中 ${items.length}本` + (late ? ` ／ 期限切れ ${late}本` : "") + (soon ? ` ／ 7日以内 ${soon}本` : "")
     : "期限が近い順に並びます";
   if (!items.length) {
-    view.innerHTML = `<div class="empty">${emptyArt("#b8791a")}<b>キープ中のボトルはありません。</b><br>${db.shops.length ? "下の「＋ キープを登録」から追加しましょう。" : "まずは「お店」タブでお店を登録してから、<br>「＋ キープを登録」でボトルを追加しましょう。"}</div>`;
+    view.innerHTML = `<div class="empty">${emptyArt()}<b>キープ中のボトルはありません。</b><br>${db.shops.length ? "下の「＋ キープを登録」から追加しましょう。" : "まずは「お店」タブでお店を登録してから、<br>「＋ キープを登録」でボトルを追加しましょう。"}</div>`;
     return;
   }
   view.innerHTML = items.map(({ k, exp }) => {
@@ -92,7 +91,7 @@ function renderList() {
 function renderHistory() {
   $("#sub").textContent = "飲み終えたキープ";
   const items = db.keeps.filter(k => k.done).sort((a, b) => (b.doneAt || "").localeCompare(a.doneAt || ""));
-  if (!items.length) { view.innerHTML = `<div class="empty">${emptyArt("#6b7280")}履歴はまだありません。<br>飲み終えたボトルがここに並びます。</div>`; return; }
+  if (!items.length) { view.innerHTML = `<div class="empty">${emptyArt()}履歴はまだありません。<br>飲み終えたボトルがここに並びます。</div>`; return; }
   view.innerHTML = items.map(k => {
     const shop = shopOf(k.shopId);
     return `<button class="card" data-id="${k.id}" type="button"><div class="days gray"><small>飲み終えた</small><b style="font-size:1.1rem">${k.doneAt ? jp(k.doneAt).replace(/^\d+年/, "") : ""}</b></div>
@@ -101,21 +100,50 @@ function renderHistory() {
   }).join("");
 }
 
-function mapUrl(s) { return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(s.addr || s.name); }
+/* ---------- 地図(Leaflet + OpenStreetMap。APIキー不要) ---------- */
+const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const JP_CENTER = [36.2, 138.2];
+const hasPos = s => s && Number.isFinite(s.lat) && Number.isFinite(s.lng);
+function makeMap(el, center, zoom) {
+  const m = L.map(el, { zoomControl: true, attributionControl: true }).setView(center, zoom);
+  L.tileLayer(TILE_URL, { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(m);
+  return m;
+}
+const popupHtml = s => `<b>${esc(s.name)}</b>${s.addr ? `<br>${esc(s.addr)}` : ""}`;
+let shopsMap = null, shopMarkers = {};
+function drawShopsMap() {
+  if (shopsMap) { shopsMap.remove(); shopsMap = null; }
+  shopMarkers = {};
+  const el = $("#shopsMap"); if (!el) return;
+  const pinned = db.shops.filter(hasPos);
+  shopsMap = makeMap(el, JP_CENTER, 5);
+  pinned.forEach(s => { shopMarkers[s.id] = L.marker([s.lat, s.lng], { title: s.name }).addTo(shopsMap).bindPopup(popupHtml(s)); });
+  if (pinned.length === 1) shopsMap.setView([pinned[0].lat, pinned[0].lng], 16);
+  else if (pinned.length) shopsMap.fitBounds(L.latLngBounds(pinned.map(s => [s.lat, s.lng])), { padding: [30, 30], maxZoom: 16 });
+}
+function focusShop(id) {
+  const s = shopOf(id), mk = shopMarkers[id]; if (!shopsMap || !mk) return;
+  $("#shopsMap").scrollIntoView({ behavior: "smooth", block: "center" });
+  shopsMap.setView([s.lat, s.lng], 17); mk.openPopup();
+}
+
 function shopLinks(s) {
-  return `<a class="btn" href="${mapUrl(s)}" target="_blank" rel="noopener">🗺 地図で開く</a>` +
-    (s.tel ? `<a class="btn" href="tel:${esc(s.tel.replace(/[^\d+]/g, ""))}">📞 電話する</a>` : "");
+  return s.tel ? `<a class="btn" href="tel:${esc(s.tel.replace(/[^\d+]/g, ""))}">📞 電話する</a>` : "";
 }
 function renderShops() {
   $("#sub").textContent = "お店ごとのキープ期限を設定";
+  const pinned = db.shops.filter(hasPos).length;
   view.innerHTML = `<button class="btn main block" id="addShop" type="button">＋ お店を登録</button><div style="height:12px"></div>` +
+    (db.shops.length ? `<div class="mapbox"><div id="shopsMap" class="map big" role="application" aria-label="登録したお店の地図"></div>
+      <p class="hint">${pinned ? `ピンをタップすると店名が出ます(${pinned}店を表示中)。` : "位置を登録したお店が、ここにピンで表示されます。"}</p></div>` : "") +
     (db.shops.length ? db.shops.map(s => `<div class="shopcard"><div class="noren"><i></i><i></i><i></i><i></i><i></i><i></i></div><h3>${esc(s.name)}</h3>
       <p><strong>キープ期限: ${ruleLabel(s.rule)}</strong></p>
       ${s.addr ? `<p>📍 ${esc(s.addr)}</p>` : ""}${s.tel ? `<p>☎ ${esc(s.tel)}</p>` : ""}
-      <div class="row">${shopLinks(s)}<button class="btn" data-edit-shop="${s.id}" type="button">✏️ 編集</button></div></div>`).join("")
-      : `<div class="empty">${emptyArt("#b8791a")}<b>お店が未登録です。</b><br>上の「＋ お店を登録」から、よく行くお店を追加しましょう。</div>`) +
+      <div class="row">${hasPos(s) ? `<button class="btn" data-focus-shop="${s.id}" type="button">📍 地図で見る</button>` : `<button class="btn" data-edit-shop="${s.id}" type="button">📍 位置を登録</button>`}${shopLinks(s)}${hasPos(s) ? `<button class="btn" data-edit-shop="${s.id}" type="button">✏️ 編集</button>` : ""}</div></div>`).join("")
+      : `<div class="empty">${emptyArt()}<b>お店が未登録です。</b><br>上の「＋ お店を登録」から、よく行くお店を追加しましょう。</div>`) +
     `<div class="shopcard"><h3>バックアップ</h3><p class="hint">データはこの端末のブラウザ内だけに保存されます。機種変更などの前に書き出しておくと安心です。</p>
       <div class="row"><button class="btn" id="exp" type="button">書き出し</button><button class="btn" id="imp" type="button">読み込み</button></div></div>`;
+  drawShopsMap();
 }
 
 /* ---------- シート(ダイアログ) ---------- */
@@ -155,35 +183,50 @@ function ruleChips(sel, withShop, shopRule) {
   return chips.join("");
 }
 
-/* 店フォーム */
+/* 店フォーム(店名検索 → 候補を選ぶ / 地図タップでピン → 保存) */
+const NOMI = "https://nominatim.openstreetmap.org";
+function jpAddress(r) {
+  const parts = String(r.display_name || "").split(", ").map(x => x.trim()).filter(Boolean);
+  if (parts[parts.length - 1] === "日本") parts.pop();
+  if (parts.length && parts[0] === r.name) parts.shift();
+  let zip = "";
+  const rest = parts.reverse().filter(p => /^\d{3}-?\d{4}$/.test(p) ? (zip = "〒" + p, false) : true);
+  return (zip ? zip + " " : "") + rest.join("");
+}
+async function nomi(path) {
+  const res = await fetch(NOMI + path + "&format=jsonv2&accept-language=ja");
+  if (!res.ok) throw new Error(res.status);
+  return res.json();
+}
 function shopForm(shop, onSaved) {
   const s = shop ? { ...shop, rule: { ...shop.rule } } : { id: uid(), name: "", addr: "", tel: "", rule: { unit: "month", n: 3 } };
   const sel = { mode: "rule", rule: s.rule };
-  const paste = id => navigator.clipboard && navigator.clipboard.readText ? `<button class="pastebtn" type="button" data-paste="${id}">📋 貼り付け</button>` : "";
+  let pos = hasPos(s) ? { lat: s.lat, lng: s.lng } : null;
+  let addrAuto = !s.addr;   /* 住所欄が自動入力のままなら、ピン移動で更新してよい */
   const ov = sheet(`<h2>${shop ? "お店を編集" : "お店を登録"}<button class="x" data-close type="button" aria-label="閉じる">✕</button></h2>
-    <p class="hint">${shop ? "内容を直して「保存する」を押してください。" : "登録は4ステップ。<b>店名だけでも登録できます</b>(住所・電話は任意)。"}</p>
+    <p class="hint">${shop ? "内容を直して「保存する」を押してください。" : "登録は4ステップ。<b>店名で探して、候補を選ぶだけ</b>です。"}</p>
     <ol class="steps">
-      <li id="s1"><span class="n">1</span><div class="body"><h4>店名を入れる</h4>
-        ${field("sn", "", "text", 'placeholder="例: 居酒屋 まるきん" autocomplete="off" aria-label="店名"')}</div></li>
-      <li id="s2"><span class="n">2</span><div class="body"><h4>地図で店を探す <span class="opt">(任意)</span></h4>
-        <p>住所や電話番号を調べたいときに使います。</p>
-        <div class="row" style="margin-top:6px"><button class="btn block" id="find" type="button">🗺 Googleマップで探す</button></div>
-        <p class="hint">押すと別タブでGoogleマップが開きます(店名だけが地図サービスに渡ります)。</p>
-        <div id="back"></div></div></li>
-      <li id="s3"><span class="n">3</span><div class="body"><h4>住所・電話番号を入れる <span class="opt">(任意)</span></h4>
-        <p>マップでお店をタップ →「住所」「電話番号」を長押ししてコピー → このアプリに戻って貼り付けます。</p>
-        <label class="f" for="sa">住所</label><div class="inp"><input id="sa" type="text" placeholder="マップからコピーして貼り付け" autocomplete="off">${paste("sa")}</div>
-        <label class="f" for="st">電話番号</label><div class="inp"><input id="st" type="tel" placeholder="マップからコピーして貼り付け" autocomplete="off">${paste("st")}</div></div></li>
+      <li id="s1"><span class="n">1</span><div class="body"><h4>店名を入れて探す</h4>
+        <div class="inp"><input id="sn" type="text" placeholder="例: 居酒屋 まるきん 渋谷" autocomplete="off" aria-label="店名" enterkeyhint="search"><button class="mic" id="mic-sn" data-mic="sn" type="button" aria-label="音声入力" ${SR ? "" : "hidden"}>🎤</button></div>
+        <div class="row" style="margin-top:6px"><button class="btn main block" id="find" type="button">🔍 地図から探す</button></div>
+        <p class="hint">店名の文字だけが、地図の検索サービス(OpenStreetMap)に送られます。</p></div></li>
+      <li id="s2"><span class="n">2</span><div class="body"><h4>候補を選ぶ、または地図をタップ</h4>
+        <div id="cands" class="cands"></div>
+        <p id="mapnote" class="hint">見つからないときは、地図をタップするとピンが置けます(ピンはドラッグで動かせます)。</p>
+        <div id="fmap" class="map"></div>
+        <div id="pinline" class="pinline"></div></div></li>
+      <li id="s3"><span class="n">3</span><div class="body"><h4>住所・電話番号を確認 <span class="opt">(任意)</span></h4>
+        <label class="f" for="sa">住所</label><div class="inp"><input id="sa" type="text" placeholder="候補を選ぶと自動で入ります" autocomplete="off"></div>
+        <label class="f" for="st">電話番号</label><div class="inp"><input id="st" type="tel" placeholder="あとから入れても大丈夫" autocomplete="off"></div></div></li>
       <li id="s4"><span class="n">4</span><div class="body"><h4>キープ期限を選んで保存</h4>
         <div class="chips" id="chips"></div><div id="dayBox" style="margin-top:8px"></div>
         <div class="row"><button class="btn main block" id="ok" type="button">✅ この内容で保存する</button></div>
         <p class="hint" id="okhint"></p></div></li>
     </ol>
     ${shop ? `<div class="row"><button class="btn danger block" id="del" type="button">この店を削除</button></div>` : ""}`);
-  let searched = false;
   const stepRefresh = () => {
     const nm = $("#sn", ov).value.trim(), ad = $("#sa", ov).value.trim(), tl = $("#st", ov).value.trim();
-    const done = { s1: !!nm, s2: searched || !!(ad || tl), s3: !!(ad || tl), s4: false };
+    const done = { s1: !!nm, s2: !!pos, s3: !!(ad || tl), s4: false };
     let now = false;
     ["s1", "s2", "s3", "s4"].forEach(id => {
       const el = $("#" + id, ov); const d = done[id];
@@ -192,24 +235,67 @@ function shopForm(shop, onSaved) {
       $(".n", el).textContent = d ? "✓" : id[1];
     });
     $("#okhint", ov).textContent = nm ? "" : "先に1の店名を入れてください。";
+    $("#pinline", ov).textContent = pos ? "📍 ピンを置きました。この位置が保存されます。" : "まだピンはありません(位置なしでも登録できます)。";
   };
   ov.addEventListener("input", stepRefresh);
-  ov.querySelectorAll("[data-paste]").forEach(b => b.onclick = async () => {
-    try {
-      const t = (await navigator.clipboard.readText()).trim(); if (!t) throw 0;
-      const el = $("#" + b.dataset.paste, ov); el.value = t; stepRefresh();
-    } catch (_) { alert("貼り付けできませんでした。入力欄を長押しして「ペースト」を選んでください。"); }
-  });
-  const onBack = () => {
-    if (!ov.isConnected) { document.removeEventListener("visibilitychange", onBack); return; }
-    if (!document.hidden && searched && !$("#back", ov).dataset.shown) {
-      $("#back", ov).dataset.shown = 1;
-      $("#back", ov).innerHTML = `<div class="back">👋 おかえりなさい！<p>コピーした住所・電話番号を、すぐ下の「3」の欄に貼り付けてください。終わったら下の「保存する」を押せば登録完了です。</p></div>`;
-      $("#s3", ov).scrollIntoView({ behavior: "smooth", block: "center" });
-    }
-  };
-  document.addEventListener("visibilitychange", onBack);
+  $("#sa", ov).addEventListener("input", () => { addrAuto = false; });
   $("#sn", ov).value = s.name; $("#sa", ov).value = s.addr; $("#st", ov).value = s.tel;
+
+  /* 地図 */
+  const map = makeMap($("#fmap", ov), pos ? [pos.lat, pos.lng] : JP_CENTER, pos ? 17 : 5);
+  const candLayer = L.layerGroup().addTo(map);
+  let pin = null;
+  const setPin = (lat, lng, fly) => {
+    pos = { lat, lng };
+    if (!pin) {
+      pin = L.marker([lat, lng], { draggable: true }).addTo(map);
+      pin.on("dragend", () => { const p = pin.getLatLng(); setPin(p.lat, p.lng); lookup(p.lat, p.lng); });
+    } else pin.setLatLng([lat, lng]);
+    if (fly) map.setView([lat, lng], Math.max(map.getZoom(), 17));
+    stepRefresh();
+  };
+  /* 地図を押した場所の住所を調べて、空欄なら入れる(座標だけが送られる) */
+  const lookup = async (lat, lng) => {
+    try {
+      const r = await nomi(`/reverse?lat=${lat}&lon=${lng}&zoom=18`);
+      if (!r || r.error || !ov.isConnected) return;
+      if (addrAuto || !$("#sa", ov).value.trim()) { $("#sa", ov).value = jpAddress(r); addrAuto = true; }
+      if (!$("#sn", ov).value.trim() && r.name) $("#sn", ov).value = r.name;
+      stepRefresh();
+    } catch (_) { /* 住所が取れなくても登録は続けられる */ }
+  };
+  if (pos) setPin(pos.lat, pos.lng);
+  map.on("click", e => { setPin(e.latlng.lat, e.latlng.lng); candLayer.clearLayers(); addrAuto = true; $("#sa", ov).value = ""; lookup(e.latlng.lat, e.latlng.lng); });
+  setTimeout(() => map.invalidateSize(), 0);
+
+  /* 検索 */
+  const pick = r => {
+    const lat = +r.lat, lng = +r.lon;
+    $("#sn", ov).value = r.name || $("#sn", ov).value;
+    $("#sa", ov).value = jpAddress(r); addrAuto = true;
+    candLayer.clearLayers(); setPin(lat, lng, true);
+    $("#cands", ov).innerHTML = `<div class="back">✅ 「${esc(r.name || "")}」を選びました。住所と位置が入りました。</div>`;
+  };
+  const find = async () => {
+    const q = $("#sn", ov).value.trim();
+    if (!q) { alert("先に「1」で店名を入れてください"); $("#sn", ov).focus(); return; }
+    const box = $("#cands", ov); box.innerHTML = `<p class="hint">探しています…</p>`;
+    let list;
+    try { list = await nomi(`/search?q=${encodeURIComponent(q)}&limit=8&countrycodes=jp`); }
+    catch (_) { box.innerHTML = `<div class="back">検索できませんでした(通信を確認してください)。<p>地図をタップしてピンを置けば、そのまま登録できます。</p></div>`; return; }
+    if (!ov.isConnected) return;
+    if (!list.length) { box.innerHTML = `<div class="back">見つかりませんでした。<p>店名を短くして探し直すか、下の地図をタップしてピンを置いてください。</p></div>`; return; }
+    candLayer.clearLayers();
+    box.innerHTML = `<p class="hint">それらしいものをタップして選びます。</p>` + list.map((r, i) =>
+      `<button type="button" class="cand" data-i="${i}"><b>${esc(r.name || r.display_name.split(", ")[0])}</b><span>${esc(jpAddress(r))}</span></button>`).join("");
+    list.forEach((r, i) => L.circleMarker([+r.lat, +r.lon], { radius: 8, color: "#7c2d12", fillColor: "#f59e0b", fillOpacity: .9, weight: 2 })
+      .addTo(candLayer).on("click", () => pick(r)).bindTooltip(String(i + 1) + " " + (r.name || ""), { direction: "top" }));
+    map.fitBounds(L.latLngBounds(list.map(r => [+r.lat, +r.lon])), { padding: [30, 30], maxZoom: 16 });
+    box.onclick = e => { const b = e.target.closest(".cand"); if (b) pick(list[+b.dataset.i]); };
+  };
+  $("#find", ov).onclick = find;
+  $("#sn", ov).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); find(); } });
+
   const draw = () => {
     $("#chips", ov).innerHTML = ruleChips(sel, false);
     $("#dayBox", ov).innerHTML = sel.rule.unit === "day"
@@ -222,19 +308,13 @@ function shopForm(shop, onSaved) {
     draw();
   };
   draw(); wireMic(ov); stepRefresh();
-  $("#find", ov).onclick = () => {
-    const n = $("#sn", ov).value.trim();
-    if (!n) { alert("先に「1」で店名を入れてください"); $("#sn", ov).focus(); return; }
-    window.open("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(n), "_blank", "noopener");
-    searched = true; stepRefresh();
-    $("#back", ov).dataset.shown = "";
-    $("#back", ov).innerHTML = `<div class="back">🗺 マップを別タブで開きました<p>① マップでお店を選ぶ<br>② 住所・電話番号を長押ししてコピー<br>③ <b>このタブ(ボトルキープ期限帳)に戻る</b><br>④ 下の「3」の欄に貼り付け → 「保存する」で完了</p></div>`;
-  };
+  const close = ov.remove.bind(ov); ov.remove = () => { map.remove(); close(); };
   $("#ok", ov).onclick = () => {
     const name = $("#sn", ov).value.trim();
     if (!name) { alert("店名を入れてください"); $("#sn", ov).focus(); return; }
     Object.assign(s, { name, addr: $("#sa", ov).value.trim(), tel: $("#st", ov).value.trim(), rule: sel.rule });
-    if (shop) Object.assign(shop, s); else db.shops.push(s);
+    if (pos) { s.lat = pos.lat; s.lng = pos.lng; } else { delete s.lat; delete s.lng; }
+    if (shop) { if (!pos) { delete shop.lat; delete shop.lng; } Object.assign(shop, s); } else db.shops.push(s);
     if (save()) { ov.remove(); render(); onSaved && onSaved(s); }
   };
   if (shop) $("#del", ov).onclick = () => {
@@ -355,11 +435,18 @@ function detail(id) {
     <dt>キープした日</dt><dd>${jp(k.date)}</dd><dt>期限のルール</dt><dd>${esc(rl)}</dd>
     ${shop && shop.addr ? `<dt>住所</dt><dd>${esc(shop.addr)}</dd>` : ""}${shop && shop.tel ? `<dt>電話</dt><dd>${esc(shop.tel)}</dd>` : ""}
     ${k.memo ? `<dt>メモ</dt><dd style="white-space:pre-wrap">${esc(k.memo)}</dd>` : ""}</dl></div>
+    ${hasPos(shop) ? `<div id="dmap" class="map" style="margin-top:12px" role="application" aria-label="お店の地図"></div>` : ""}
     <div class="row">${shop ? shopLinks(shop) : ""}</div>
     <div class="row">${k.done
       ? `<button class="btn main block" id="undo" type="button">↩ キープ中に戻す</button>`
       : `<button class="btn main block" id="fin" type="button">✅ 飲み終えた(履歴へ)</button>`}</div>
     <div class="row"><button class="btn" id="ed" type="button">✏️ 編集</button></div>`);
+  if (hasPos(shop)) {
+    const dm = makeMap($("#dmap", ov), [shop.lat, shop.lng], 16);
+    L.marker([shop.lat, shop.lng], { title: shop.name }).addTo(dm).bindPopup(popupHtml(shop)).openPopup();
+    const close = ov.remove.bind(ov); ov.remove = () => { dm.remove(); close(); };
+    setTimeout(() => dm.invalidateSize(), 0);
+  }
   const fin = $("#fin", ov), undo = $("#undo", ov);
   if (fin) fin.onclick = () => { k.done = true; k.doneAt = fmt(today()); save(); ov.remove(); render(); };
   if (undo) undo.onclick = () => { k.done = false; delete k.doneAt; save(); ov.remove(); render(); };
@@ -371,6 +458,7 @@ document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { tab =
 $("#fab").onclick = () => keepForm(null);
 view.addEventListener("click", e => {
   const card = e.target.closest(".card"); if (card) return detail(card.dataset.id);
+  const fs = e.target.closest("[data-focus-shop]"); if (fs) return focusShop(fs.dataset.focusShop);
   const es = e.target.closest("[data-edit-shop]"); if (es) return shopForm(shopOf(es.dataset.editShop));
   if (e.target.id === "addShop") return shopForm(null);
   if (e.target.id === "exp") {
