@@ -384,6 +384,7 @@ function startMic(b, el) {
   };
   const finish = (msg, isErr) => {
     if (finished) return; finished = true;
+    try { r.abort(); } catch (_) {}   /* どの終わり方でも最後に必ず abort してマイクを解放する(iOS Safari は自然終了だけだとマークが残ることがある) */
     clearInterval(tick); clearTimeout(guard); clearTimeout(hard);
     if (activeMic && activeMic.btn === b) activeMic = null;
     idle();
