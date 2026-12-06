@@ -227,7 +227,16 @@ function wireMic(root) {
     const r = new SR(); r.lang = "ja-JP"; r.interimResults = false; r.maxAlternatives = 1;
     b.classList.add("rec");
     r.onresult = e => { const t = e.results[0][0].transcript; el.value = el.value ? el.value + " " + t : t; el.dispatchEvent(new Event("input", { bubbles: true })); };
-    r.onerror = e => { if (e.error === "not-allowed") alert("マイクの使用が許可されていません。"); };
+    r.onerror = e => {
+      const msgs = {
+        "not-allowed": "マイクの使用が許可されていません。Safariの設定でマイクを許可するか、Safariで開き直してください。",
+        "service-not-allowed": "音声認識が使えません。iPhoneの「設定 > 一般 > キーボード > 音声入力」がオフの可能性があります。オンにしてから試してください。",
+        "network": "音声認識には通信が必要です。電波の良いところで試してください。",
+        "no-speech": "声が聞き取れませんでした。もう一度、マイクの近くで話してください。",
+        "audio-capture": "マイクが使えませんでした。他のアプリがマイクを使っていないか確認してください。"
+      };
+      alert(msgs[e.error] || ("音声認識ができませんでした(" + e.error + ")。Safariで開き直すと動くことがあります。"));
+    };
     r.onend = () => b.classList.remove("rec");
     try { r.start(); } catch (e) { b.classList.remove("rec"); }
   });
@@ -374,9 +383,10 @@ function shopForm(shop, onSaved) {
         <div id="paneUrl" hidden>
           <ol class="gsteps">
             <li><span class="gn">1</span><span>下のボタンから<b>Googleマップで店を開く</b><small>(店名を入れておくと、その店の検索結果から開きます)</small></span></li>
-            <li><span class="gn">2</span><span>店情報の<b>プラスコードをタップしてコピー</b><small>(例: MP43+V5 渋谷区、東京都)</small></span></li>
+            <li><span class="gn">2</span><span>店情報で<b>住所の行の ⌄ を開き</b>、中の<b>プラスコードをタップしてコピー</b><small>(下の例のような行です)</small></span></li>
             <li><span class="gn">3</span><span>下の欄に<b>貼り付け</b></span></li>
           </ol>
+          <div class="gmock" aria-hidden="true"><span class="gmock-lb">Googleマップで探す行はこれ:</span><div class="gmock-row">${ic("pin", "ic sm")}<span class="gmock-code">MP43+V5</span><span class="gmock-loc">渋谷区、東京都</span><span class="gmock-cp">タップでコピー</span></div></div>
           <a class="btn main block gopen" id="gopen" href="https://www.google.com/maps" target="_blank" rel="noopener">${ic("pin")}Googleマップで店を開く</a>
           <button class="btn main block gpaste" id="gpaste" type="button">${ic("paste")}コピーしたものを貼り付け</button>
           <textarea id="gu" class="gbox" rows="2" placeholder="ここに貼り付け(プラスコード / GoogleマップのURL / 緯度, 経度)" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="プラスコード、GoogleマップのURL、または緯度経度"></textarea>
