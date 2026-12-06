@@ -41,7 +41,8 @@ button{font:inherit;color:inherit}
 
 /* ヘッダー: ホームは実写画像を水彩のように淡くして右側に敷く。それ以外の画面は題名つきの細いバー */
 .top{position:sticky;top:0;z-index:5;overflow:hidden;background:var(--paper);border-bottom:1px solid var(--line);box-shadow:0 2px 8px var(--shadow-top)}
-.top.home{height:calc(88px + env(safe-area-inset-top))}
+.top.home{height:calc(122px + env(safe-area-inset-top))}
+.topnote{margin:7px 0 0 36px;font-size:.74rem;line-height:1.5;font-weight:700;color:var(--c-soon);max-width:340px}
 .hero{position:absolute;right:0;top:0;width:68%;height:100%;object-fit:cover;object-position:85% 55%;opacity:.55;filter:saturate(.6) sepia(.25) contrast(.95);
   -webkit-mask-image:linear-gradient(to right,transparent,#000 70%);mask-image:linear-gradient(to right,transparent,#000 70%)}
 .toptxt{position:absolute;left:0;right:0;top:calc(14px + env(safe-area-inset-top));padding:0 16px;max-width:640px;margin:0 auto}
@@ -241,8 +242,6 @@ label.f:empty{display:none}
 .gsteps .gn{flex:0 0 38px;height:38px;border-radius:50%;background:var(--sage-d);color:var(--on-main);font-family:var(--serif);font-weight:700;font-size:1.25rem;display:flex;align-items:center;justify-content:center}
 .btn.gpaste{min-height:56px;font-size:1.1rem;margin-bottom:8px;box-shadow:var(--shadow)}
 a.btn.gopen{min-height:56px;font-size:1.1rem;margin-bottom:8px;box-shadow:var(--shadow);display:flex;align-items:center;justify-content:center;text-decoration:none}
-.datanote{display:flex;gap:8px;align-items:flex-start;background:var(--note);border:1px solid var(--note-line);border-radius:10px;padding:9px 12px;margin:0 2px 12px;font-size:.88rem;line-height:1.5;color:var(--ink)}
-.datanote .ic{flex:none;margin-top:2px;color:var(--c-soon)}
 .gmock{margin:0 0 10px}
 .gmock-lb{display:block;font-size:.85rem;color:var(--sub);margin:0 0 4px 2px}
 .gguide{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0}

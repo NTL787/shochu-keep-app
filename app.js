@@ -163,7 +163,7 @@ function setTop(o) {
     topEl.className = "top home";
     topEl.innerHTML = `<img class="hero" src="images/shochu-bottle-izakaya-header.jpg" alt="">
       <div class="toptxt"><div class="brand"><svg class="logo" viewBox="0 0 34 52" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M13 2h8v6l.5 1.5C26 13 29 17 29 22v24a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V22c0-5 3-9 7.500-12.500L13 8z"/><path d="M12.500 32h9M12.500 36h6"/></svg>
-      <h1>BottleKeep<small>ボトルキープ</small></h1></div></div>`;
+      <h1>BottleKeep<small>ボトルキープ</small></h1></div><p class="topnote">データはこのブラウザの中にだけ保存されます。別のブラウザや端末で開くと、最初からになります。</p></div>`;
     return;
   }
   topEl.className = "top bar";
@@ -196,8 +196,7 @@ function renderHome() {
   db.keeps.forEach(k => { if (k.date) ev.push({ k, date: k.date, kind: "keep" }); if (k.done && k.doneAt) ev.push({ k, date: k.doneAt, kind: "done" }); });
   ev.sort((a, b) => b.date.localeCompare(a.date) || (a.kind === "done" ? -1 : 1));
   const md = s => { const d = parse(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
-  view.innerHTML = `<p class="datanote">${ic("alert", "ic sm")}<span>データはこのブラウザの中にだけ保存されます。別のブラウザや端末で開くと、最初からになります。</span></p>
-    ${CATCH}
+  view.innerHTML = `${CATCH}
     <button class="btn main block newbtn" id="newKeep" type="button">${ic("plus")}新規登録</button>
     <section class="greet"><h2>おかえりなさい</h2><p>ボトルの様子をチェックしましょう</p></section>
     <div class="stats">
