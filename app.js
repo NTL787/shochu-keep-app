@@ -198,6 +198,7 @@ function renderHome() {
   const md = s => { const d = parse(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
   view.innerHTML = `${CATCH}
     <button class="btn main block newbtn" id="newKeep" type="button">${ic("plus")}新規登録</button>
+    <p class="datanote">${ic("alert", "ic sm")}<span>データはこのブラウザの中にだけ保存されます。別のブラウザや端末で開くと、最初からになります。</span></p>
     <section class="greet"><h2>おかえりなさい</h2><p>ボトルの様子をチェックしましょう</p></section>
     <div class="stats">
       <button class="stat" data-go="bottles" data-filter="all" type="button">${ic("bottle")}<small>キープ中</small><b>${items.length}<span>本</span></b></button>
